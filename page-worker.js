@@ -88,7 +88,6 @@ const PAGE = `<!doctype html>
       <a href="#features">المميزات</a>
       <a href="#start">ابدأ</a>
       <a href="#commands">الأوامر</a>
-      <a href="https://bakaloria.mofarag.workers.dev/vendor/app/" target="_blank" rel="noopener">تطبيق بكالوريا</a>
     </nav>
   </div>
 </header>
@@ -99,10 +98,9 @@ const PAGE = `<!doctype html>
   <p class="sub">إدارة جروبات كاملة مع حماية وعقوبات، ألعاب ونقاط، قرآن وأذكار، ذكاء اصطناعي للنص والصورة والفيديو، ومواقيت صلاة وتذكيرات — كله بأزرار من غير أوامر.</p>
   <div class="cta">
     <a class="btn primary" href="https://t.me/MoFaragBot" target="_blank" rel="noopener">افتح البوت على تيليجرام ↗</a>
-    <a class="btn ghost" href="https://bakaloria.mofarag.workers.dev/vendor/app/" target="_blank" rel="noopener">تطبيق بكالوريا</a>
   </div>
   <div class="stats">
-    <div class="stat"><b>208</b><span>أمر جاهز</span></div>
+    <div class="stat"><b>212</b><span>أمر جاهز</span></div>
     <div class="stat"><b>69</b><span>ملف بكالوريا</span></div>
     <div class="stat"><b>15</b><span>مادة دراسية</span></div>
     <div class="stat"><b>24/7</b><span>من غير توقف</span></div>
@@ -119,7 +117,6 @@ const PAGE = `<!doctype html>
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5z"/><path d="M4 20.5A2.5 2.5 0 016.5 18H20v3H6.5A2.5 2.5 0 014 18.5z"/></svg></div><h3>قرآن وأذكار</h3><p>١١٤ سورة، استماع لقارئ، تفسير آية، أذكار الصباح والمساء، وسبحة إلكترونية.</p></div>
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div><h3>مواقيت الصلاة</h3><p>مواقيت دقيقة لمدينتك، تنبيه مع كل صلاة، التاريخ الهجري، والطقس — من غير ما تفتح حاجة تانية.</p></div>
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3a5 5 0 00-5 5v3.5L5.5 15h13L17 11.5V8a5 5 0 00-5-5z"/><path d="M10 18a2 2 0 004 0"/></svg></div><h3>تذكيرات</h3><p>«فكّرني 30m اتصل بأمي» — تذكير في الوقت اللي تحدده، وقبل كل صلاة بربع ساعة.</p></div>
-    <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></div><h3>تطبيق بكالوريا</h3><p>مساعد مذاكرة كامل: شات لكل مادة، المواد والدروس، المكتبة، ونظام البكالوريا.</p></div>
   </div>
 </section>
 
@@ -128,7 +125,7 @@ const PAGE = `<!doctype html>
   <p class="lead">مش محتاج تسجيل ولا إعدادات.</p>
   <div class="steps">
     <div class="step"><b>افتح البوت</b><span>اضغط «افتح البوت» وابعت /start في تيليجرام.</span></div>
-    <div class="step"><b>اختار من الأزرار</b><span>القائمة فيها كل حاجة: كتب، ألعاب، ذكاء اصطناعي، تطبيق بكالوريا.</span></div>
+    <div class="step"><b>اختار من الأزرار</b><span>القائمة فيها كل حاجة: مواقيت، ألعاب، ذكاء اصطناعي، وتذكيرات.</span></div>
     <div class="step"><b>للجروبات</b><span>ضيفه جروبك وارفع أدمن — هيشتغل بحماية وقوانين وترحيب تلقائي.</span></div>
   </div>
 </section>
