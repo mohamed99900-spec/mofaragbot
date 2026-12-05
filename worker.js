@@ -2728,6 +2728,7 @@ async function gameInput(env, msg) {
 /* ================= تحديات اتنين ضد بعض ================= */
 
 const DUEL_WIN_PTS = 20, DUEL_LOSE_PTS = 5, DUEL_PENDING_MS = 120000, DUEL_IDLE_MS = 120000, DUEL_XO_IDLE_MS = 90000;
+const DUEL_REMIND_MS = 10 * 60000;
 const DUEL_Q_MS = 30000, DUEL_FARM_LIMIT = 4;
 const DUEL_KINDS = {
   xo: { label: "إكس أو", icon: "❌" },
@@ -2813,6 +2814,8 @@ async function duelRecord(env, chatId, a, b) {
 const duelHead = (d) => `⚔️ <b>تحدي ${DUEL_KINDS[d.kind].label}</b> ${DUEL_KINDS[d.kind].icon}\n<b>${esc(d.p1n)}</b> ضد <b>${esc(d.p2n || "؟")}</b>\n${LINE}`;
 const duelSlot = (d, uid) => (uid === d.p1 ? 1 : uid === d.p2 ? 2 : 0);
 const duelName = (d, slot) => esc(slot === 1 ? d.p1n : d.p2n);
+// منشن حقيقي: بيوصل إشعار للاعب في الجروب
+const duelMention = (d, slot) => `<a href="tg://user?id=${slot === 1 ? d.p1 : d.p2}">${duelName(d, slot)}</a>`;
 
 async function cmdDuel(env, msg, args) {
   await duelInit(env);
@@ -2847,7 +2850,7 @@ async function duelCreate(env, chatId, editMsgId, me, tgt, kind, replyTo, tourId
     p2n: tgt ? tgt.name : null, st: { directed: !!tgt }, status: "pending", ver: 0 };
   const rec = tgt ? await duelRecord(env, chatId, me.id, tgt.id) : { n: 0 };
   const lines = [`⚔️ <b>تحدي ${DUEL_KINDS[kind].label}</b> ${DUEL_KINDS[kind].icon}`, LINE,
-    tgt ? `<b>${esc(d.p1n)}</b> بيتحدى <b>${esc(tgt.name)}</b>` : `<b>${esc(d.p1n)}</b> فاتح تحدي لأي حد يقدر عليه`,
+    tgt ? `<b>${esc(d.p1n)}</b> بيتحدى <b><a href="tg://user?id=${tgt.id}">${esc(tgt.name)}</a></b>` : `<b>${esc(d.p1n)}</b> فاتح تحدي لأي حد يقدر عليه`,
     `<i>الفايز +${DUEL_WIN_PTS} نقطة</i>`];
   if (rec.n) lines.push(`<i>السجل بينكم: ${rec.aw} - ${rec.bw}</i>`);
   const kb = [[{ text: "✅ أقبل التحدي", callback_data: `p:dl:a:${id}` }, { text: "❌ " + (tgt ? "ارفض" : "إلغاء"), callback_data: `p:dl:d:${id}` }]];
@@ -2892,7 +2895,7 @@ function duelView(d) {
     const kb = [[0,1,2],[3,4,5],[6,7,8]].map((row) => row.map((i) => ({ text: cell(i), callback_data: `p:dl:m:${d.id}:${i}` })));
     kb.push([{ text: "🏳️ انسحاب", callback_data: `p:dl:f:${d.id}` }]);
     const mark = st.turn === 1 ? "X" : "O";
-    return { text: `${h}\n❌ ${esc(d.p1n)}   ⭕ ${esc(d.p2n)}\nالدور على <b>${duelName(d, st.turn)}</b> (${mark})`, kb };
+    return { text: `${h}\n❌ ${esc(d.p1n)}   ⭕ ${esc(d.p2n)}\nالدور على <b>${duelMention(d, st.turn)}</b> (${mark})`, kb };
   }
   if (d.kind === "rps") {
     const kb = [RPS.map((t, i) => ({ text: t, callback_data: `p:dl:m:${d.id}:${i}` })), [{ text: "🏳️ انسحاب", callback_data: `p:dl:f:${d.id}` }]];
@@ -2916,6 +2919,29 @@ function duelView(d) {
 }
 
 /* ---- نهاية التحدي ---- */
+// تنبيه اللاعب اللي عليه الدور لو التحدي واقف
+async function duelRemind(env, maxAgeMs) {
+  const now = Date.now(), sent = [];
+  const rows = await qa(env, `SELECT * FROM duels WHERE status = 'active' AND updated_at < ? AND updated_at > ? LIMIT 20`,
+    now - maxAgeMs, now - 6 * 3600000).catch(() => []);
+  for (const row of rows) {
+    const d = duelParse(row);
+    if (d.st && d.st.remAt) continue;
+    let who = null;
+    if (["xo", "c4", "chess", "ship"].includes(d.kind)) who = [d.st.turn === 1 ? 1 : 2];
+    else who = [1, 2];
+    if (who[1] != null && !d.p2) continue;
+    d.st.remAt = now;
+    const r = await run(env, `UPDATE duels SET state = ?, ver = ver + 1 WHERE id = ? AND ver = ?`, JSON.stringify(d.st), d.id, d.ver).catch(() => null);
+    if (!(r && r.meta && r.meta.changes > 0)) continue;
+    const label = DUEL_KINDS[d.kind] ? `${DUEL_KINDS[d.kind].icon} ${DUEL_KINDS[d.kind].label}` : d.kind;
+    const whoTxt = who.map((sl) => `<b>${duelMention(d, sl)}</b>`).join(" و ");
+    await send(env, d.chat_id, `⏰ <b>تحدي ${label}</b>\n${LINE}\n${whoTxt} الدور عليك، التحدي مستني حركتك.`).catch(() => {});
+    sent.push(d.id);
+  }
+  return sent;
+}
+
 async function duelFinish(env, d, slot, how) {
   // slot: 1/2 فايز، 0 تعادل
   d.status = "done"; d.winner = slot === 1 ? d.p1 : slot === 2 ? d.p2 : null;
@@ -3658,6 +3684,7 @@ async function runCron(env) {
   await cronMore3(env).catch(() => {});
   await slCron(env).catch(() => {});
   await remCron(env).catch(() => {});
+  await duelRemind(env, DUEL_REMIND_MS).catch(() => {});
   const now = Date.now();
   const due = await qa(env, `SELECT * FROM sched WHERE at <= ? ORDER BY at LIMIT 20`, now);
   for (const s of due) {
@@ -4147,7 +4174,7 @@ const DX2 = {
     view(d, h) {
       const st = d.st;
       const kb = [[0, 1, 2, 3, 4, 5, 6].map((c) => ({ text: ["١", "٢", "٣", "٤", "٥", "٦", "٧"][c], callback_data: `p:dl:m:${d.id}:${c}` })), DXB_KB(d)];
-      return { text: `${h}\n🔴 ${esc(d.p1n)}   🟡 ${esc(d.p2n)}\n${c4Board(st.b)}\n١ ٢ ٣ ٤ ٥ ٦ ٧\nالدور على <b>${duelName(d, st.turn)}</b> ${st.turn === 1 ? "🔴" : "🟡"}`, kb };
+      return { text: `${h}\n🔴 ${esc(d.p1n)}   🟡 ${esc(d.p2n)}\n${c4Board(st.b)}\n١ ٢ ٣ ٤ ٥ ٦ ٧\nالدور على <b>${duelMention(d, st.turn)}</b> ${st.turn === 1 ? "🔴" : "🟡"}`, kb };
     },
     move(d, slot, arg) {
       const st = d.st, col = Number(arg);
@@ -4182,7 +4209,7 @@ const DX2 = {
       }
       kb.push(DXB_KB(d));
       const chk = chInCheck(st.b, white) ? "\n⚠️ كش على الملك!" : "";
-      return { text: `${h}\n⚪ ${esc(d.p1n)} (أبيض)   ⚫ ${esc(d.p2n)} (أسود)\nالدور على <b>${duelName(d, st.turn)}</b>${chk}\n<i>دوس على قطعتك وبعدين على الخانة. اللي ياكل الملك يكسب. (من غير تبييت وأخذ بالمرور)</i>${st.last ? "\n" + st.last : ""}`, kb };
+      return { text: `${h}\n⚪ ${esc(d.p1n)} (أبيض)   ⚫ ${esc(d.p2n)} (أسود)\nالدور على <b>${duelMention(d, st.turn)}</b>${chk}\n<i>دوس على قطعتك وبعدين على الخانة. اللي ياكل الملك يكسب. (من غير تبييت وأخذ بالمرور)</i>${st.last ? "\n" + st.last : ""}`, kb };
     },
     move(d, slot, arg) {
       const st = d.st, i = Number(arg);
@@ -4216,7 +4243,7 @@ const DX2 = {
       const st = d.st, hs = st.turn === 1 ? st.h1 : st.h2;
       const kb = rowsOf(hs, 5).map((r, ri) => r.split("").map((x, ci) => ({ text: x === "." ? "🌊" : x === "o" ? "⚪" : "💥", callback_data: `p:dl:m:${d.id}:${ri * 5 + ci}` })));
       kb.push(DXB_KB(d));
-      return { text: `${h}\n🚢 كل واحد عنده ٣ سفن مخبية (٣+٢+٢ خانات) في شبكة ٥×٥.\nإصابات ${esc(d.p1n)}: <b>${shipHits(st.h1)}</b>/7 · إصابات ${esc(d.p2n)}: <b>${shipHits(st.h2)}</b>/7\nالدور على <b>${duelName(d, st.turn)}</b> (بيضرب شبكة الخصم)\n<i>الإصابة بتديك دور تاني.</i>${st.last ? "\n" + st.last : ""}`, kb };
+      return { text: `${h}\n🚢 كل واحد عنده ٣ سفن مخبية (٣+٢+٢ خانات) في شبكة ٥×٥.\nإصابات ${esc(d.p1n)}: <b>${shipHits(st.h1)}</b>/7 · إصابات ${esc(d.p2n)}: <b>${shipHits(st.h2)}</b>/7\nالدور على <b>${duelMention(d, st.turn)}</b> (بيضرب شبكة الخصم)\n<i>الإصابة بتديك دور تاني.</i>${st.last ? "\n" + st.last : ""}`, kb };
     },
     move(d, slot, arg) {
       const st = d.st, i = Number(arg);
@@ -7575,6 +7602,12 @@ export default {
         const fmt = (arr) => arr.map((x) => ({ m: x.m, chat: x.p && x.p.chat_id, txt: String((x.p && x.p.text) || "").replace(/<[^>]+>/g, "") }));
         return json({ ok: true, now: hh + ":" + mm, rem: fmt(remOut), sl: fmt(slOut), slMarked: !!(marked && marked.v) });
       }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "duelrem") {
+        const age = Number(url.searchParams.get("age") || "0");
+        SIM = []; const sent = await duelRemind(env, age); const out = SIM.slice(); SIM = null;
+        const again = await duelRemind(env, age);
+        return json({ ok: true, sent, again, msgs: out.map((x) => ({ m: x.m, chat: x.p && x.p.chat_id, txt: String((x.p && x.p.text) || "").slice(0, 300) })) });
+      }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "sim") {
         const tg = Number(url.searchParams.get("to") || String(env.ADMIN_IDS || "0").split(",")[0] || 0);
         const list = url.searchParams.getAll("t");
@@ -7609,18 +7642,20 @@ export default {
         const results = [];
         for (const s of steps) {
           const q = String(s).split("|");
-          const uid = Number(q[0]), how = q[1], body = q.slice(2).join("|");
+          const uid = Number(q[0]), how = q[1], body = how === "r" ? q[3] : q.slice(2).join("|"), rep = how === "r" ? Number(q[2]) : 0;
           const from = { id: uid, is_bot: false, first_name: "عضو" + String(uid).slice(-3), username: "u" + uid, language_code: "ar" };
           SIM = [];
           let err = null;
           try {
             if (how === "c") await handleUpdate(env, { update_id: 7, callback_query: { id: "cb" + uid, from, data: body, message: { message_id: 1, chat, date: Math.floor(Date.now() / 1000), text: "x" } } });
-            else await handleUpdate(env, { update_id: 7, message: { message_id: 1, from, chat, date: Math.floor(Date.now() / 1000), text: body } });
+            else await handleUpdate(env, { update_id: 7, message: { message_id: 1, from, chat, date: Math.floor(Date.now() / 1000), text: body,
+              ...(rep ? { reply_to_message: { message_id: 2, from: { id: rep, is_bot: false, first_name: "عضو" + String(rep).slice(-3) }, chat, date: Math.floor(Date.now() / 1000), text: "قديم" } } : {}) } });
           } catch (e) { err = String((e && e.message) || e).slice(0, 300); }
           const out = SIM; SIM = null;
           results.push({ step: String(s).slice(0, 120), err, n: out.length, out: out.map((x) => ({ m: x.m,
             ans: x.m === "answerCallbackQuery" ? String(x.p.text || "") : "",
             txt: String((x.p && (x.p.text || x.p.caption)) || "").replace(/<[^>]+>/g, "").slice(0, 400),
+            raw: String((x.p && (x.p.text || x.p.caption)) || "").slice(0, 600),
             kb: (x.p && x.p.reply_markup && x.p.reply_markup.inline_keyboard || []).map((r) => r.map((b) => b.text + "«" + (b.callback_data || "") + "»").join(" | ")) })) });
         }
         return json({ ok: true, count: results.length, results });
