@@ -18,7 +18,6 @@ const SECTIONS = [
   { id: "settings", label: "إعدادات الجروب", icon: "⚙", row: 0 },
   { id: "fun",      label: "فرفشة مصرية",   icon: "😄", row: 1 },
   { id: "stats",    label: "إحصائياتي",      icon: "◈", row: 1 },
-  { id: "books",    label: "كتب البكالوريا",  icon: "📚", row: 2 },
   { id: "about",    label: "عن البوت",       icon: "✦", row: 2 },
 ];
 
@@ -5533,7 +5532,7 @@ async function handleGroup(env, msg) {
       const staffHere = await isStaff(env, chatId, msg.from.id);
       return send(env, chatId, staffHere ? HELP_MOD : HELP_USER, [[{ text: "◀ المنيو", callback_data: "m:home" }]]);
     }
-    return;
+    return send(env, chatId, `الأمر ده مش موجود 🤷\n${LINE}\nاكتب <code>/الأوامر</code> تشوف كل اللي البوت بيعمله.`, [[{ text: "📋 الأوامر", callback_data: "m:help" }]], { reply_to_message_id: msg.message_id }).catch(() => {});
   }
 
   // أوامر تشغيل/إيقاف بالعربي: "قفل الجروب"، "قفل الشات 30 دقيقة"
@@ -5683,12 +5682,8 @@ async function handleCallback(env, cb) {
     return cbMenu(env, cb, chatId, msgId, tgId, data.split(":"));
   }
 
-  if (data.startsWith("bk:")) {
-    await answerCb(env, cb.id);
-    if (data === "bk:home") { const p = await bkPanel(env); return edit(env, chatId, msgId, p.text, p.kb); }
-    if (data.startsWith("bk:s:")) { const p = await bkPanel(env, data.slice(5)); return edit(env, chatId, msgId, p.text, p.kb); }
-    if (data.startsWith("bk:d:")) return bkSend(env, chatId, data.slice(5), null);
-    const p = await bkPanel(env); return edit(env, chatId, msgId, p.text, p.kb);
+  if (data.startsWith("bk:") || data === "s:books" || data === "m:s:books") {
+    return answerCb(env, cb.id, "القسم ده اتشال من البوت");
   }
 
   if (data.startsWith("p:")) {
@@ -5736,7 +5731,6 @@ async function handleCallback(env, cb) {
       }
       return edit(env, chatId, msgId, "إعدادات الجروب بتظهر جوه الجروب. ضيفني وارفعني أدمن.", [[{ text: "◀ رجوع", callback_data: "s:home" }]]);
     }
-    if (id === "books" || id.startsWith("books:")) return edit(env, chatId, msgId, (await bkPanel(env)).text, (await bkPanel(env)).kb);
     if (id === "channels" || id === "channels:refresh") {
       if (id === "channels:refresh") {
         const chs = await qa(env, `SELECT cid FROM yt_channels WHERE active = 1 AND cid != ''`).catch(() => []);
@@ -5926,125 +5920,6 @@ async function ytCron(env) {
   }
 }
 
-/* ================= كتب البكالوريا (قسم في البوت) ================= */
-const BK_MANIFEST = "https://bakaloria.mofarag.workers.dev/data/library.json";
-const BK_BAKED = null; /*__BK_BAKED__*/
-const BK_PROXIES = ["https://api.codetabs.com/v1/proxy?quest=", "https://api.allorigins.win/raw?url="];
-const BK_SUBJECTS = {
-  arabic: "اللغة العربية", math: "الرياضيات", physics: "الفيزياء", chem: "الكيمياء",
-  biz: "إدارة الأعمال", history: "التاريخ", psych: "علم النفس", prog: "البرمجة والذكاء الاصطناعي",
-  english: "English", acct: "المحاسبة", fr: "الفرنساوي",
-  de: "الألماني", es: "الإسباني", it: "الإيطالي", zh: "الصيني",
-};
-const BK_KIND = { ministry: "وزارة", external: "خارجي", summary: "ملخص" };
-async function bkInit(env) {
-  await run(env, `CREATE TABLE IF NOT EXISTS bk_books (id TEXT PRIMARY KEY, subject TEXT, title TEXT, publisher TEXT, kind TEXT, url TEXT, size INTEGER DEFAULT 0, active INTEGER DEFAULT 1, sort INTEGER DEFAULT 0, added_at INTEGER)`);
-}
-async function bkSync(env) {
-  await bkInit(env);
-  const c = await kvGet(env, "bk:manifest").catch(() => null);
-  let m = null; try { m = c && c.v ? JSON.parse(c.v) : null; } catch (_) {}
-  if (!m || Date.now() - (m.at || 0) > 600000) {
-    let j = null;
-    try {
-      if (env.BAK) {
-        const rb = await withTimeout(env.BAK.fetch(new Request(BK_MANIFEST, { headers: { "cache-control": "no-cache" } })), 12000);
-        if (rb.ok) j = await rb.json();
-      }
-    } catch (_) {}
-    try {
-      if (!j) {
-        const r = await withTimeout(fetch(BK_MANIFEST, { headers: { "cache-control": "no-cache" } }), 12000);
-        if (r.ok) j = await r.json();
-      }
-    } catch (_) {}
-    if (!j) {
-      for (const p of BK_PROXIES) {
-        try {
-          const r2 = await withTimeout(fetch(p + encodeURIComponent(BK_MANIFEST)), 15000);
-          if (!r2.ok) continue;
-          const t = await r2.text();
-          const i = t.indexOf('"books"');
-          if (i < 0) continue;
-          j = JSON.parse(t.slice(t.lastIndexOf("{", i)));
-          break;
-        } catch (_) {}
-      }
-    }
-    if (!j && BK_BAKED && BK_BAKED.books) j = BK_BAKED;
-    if (j) {
-      const books = Array.isArray(j) ? j : (j.books || []);
-      if (books.length) {
-        m = { at: Date.now(), books };
-        await kvSet(env, "bk:manifest", JSON.stringify(m), 0).catch(() => {});
-      }
-    }
-  }
-  if (m && Array.isArray(m.books)) {
-    for (const b of m.books.slice(0, 400)) {
-      if (!b || !b.id || !b.url) continue;
-      await run(env, `INSERT INTO bk_books (id, subject, title, publisher, kind, url, size, active, sort, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET subject = excluded.subject, title = excluded.title, publisher = excluded.publisher, kind = excluded.kind, url = excluded.url, size = excluded.size`,
-        String(b.id).slice(0, 60), String(b.subject || "other").slice(0, 30), String(b.title || "").slice(0, 120), String(b.publisher || "").slice(0, 60), String(b.kind || "external").slice(0, 20), String(b.url).slice(0, 400), Number(b.size) || 0, Number(b.sort) || 0, Date.now()).catch(() => {});
-    }
-  }
-  return m;
-}
-function bkSize(bytes) {
-  const n = Number(bytes) || 0;
-  if (!n) return "";
-  return n >= 1048576 ? (Math.round((n / 1048576) * 10) / 10) + " ميجا" : Math.round(n / 1024) + " كيلو";
-}
-async function bkPanel(env, subject) {
-  await bkSync(env);
-  const rows = await qa(env, `SELECT * FROM bk_books WHERE active = 1 ORDER BY subject, sort, title`).catch(() => []);
-  if (!rows.length) {
-    return { text: `📚 <b>كتب البكالوريا</b>\n${LINE}\n<i>الملفات بتتجهز وبتترفع. القسم هيتفتح أول ما أول كتاب يوصل.</i>`, kb: [[{ text: "◀ رجوع", callback_data: "s:home" }]] };
-  }
-  if (!subject) {
-    const counts = {};
-    for (const r of rows) counts[r.subject] = (counts[r.subject] || 0) + 1;
-    const lines = [`📚 <b>كتب البكالوريا</b>`, LINE, `<i>${rows.length} ملف جاهز. اختار المادة.</i>`];
-    const kb = [];
-    for (const sid of Object.keys(counts)) {
-      const label = BK_SUBJECTS[sid] || sid;
-      kb.push([{ text: `${label} (${counts[sid]})`, callback_data: "bk:s:" + sid }]);
-    }
-    kb.push([{ text: "◀ رجوع", callback_data: "s:home" }]);
-    return { text: lines.join("\n"), kb };
-  }
-  const list = rows.filter((r) => r.subject === subject);
-  const lines = [`📚 <b>${esc(BK_SUBJECTS[subject] || subject)}</b>`, LINE, `<i>اضغط على الكتاب يتبعتلك ملفه.</i>`];
-  const kb = [];
-  for (const b of list.slice(0, 40)) {
-    const tag = BK_KIND[b.kind] || "";
-    const sz = bkSize(b.size);
-    const meta = [tag, sz].filter(Boolean).join(" · ");
-    const room = Math.max(10, 58 - (meta ? meta.length + 3 : 0));
-    const t = b.title.length > room ? b.title.slice(0, room - 1).trimEnd() + "…" : b.title;
-    const label = "⬇️ " + t + (meta ? " · " + meta : "");
-    kb.push([{ text: label, callback_data: "bk:d:" + b.id }]);
-  }
-  kb.push([{ text: "◀ رجوع", callback_data: "bk:home" }]);
-  return { text: lines.join("\n"), kb };
-}
-async function bkSend(env, chatId, bookId, replyTo) {
-  const b = await q1(env, `SELECT * FROM bk_books WHERE id = ? AND active = 1`, bookId).catch(() => null);
-  if (!b || !b.url) return send(env, chatId, "الكتاب ده مش متاح دلوقتي.", null, replyTo ? { reply_to_message_id: replyTo } : null).catch(() => {});
-  const size = Number(b.size) || 0;
-  const caption = `${b.title}${b.publisher ? " · " + b.publisher : ""}`;
-  if (size && size > 50 * 1024 * 1024) {
-    return send(env, chatId, `📕 <b>${esc(b.title)}</b>\nالملف أكبر من حد تيليجرام (٥٠ ميجا)، فهتلاقيه هنا:\n${b.url}`).catch(() => {});
-  }
-  if (!size || size <= 20 * 1024 * 1024) {
-    try {
-      await api(env, "sendDocument", { chat_id: chatId, document: b.url, caption: caption.slice(0, 200) });
-      return true;
-    } catch (_) {}
-  }
-  return send(env, chatId, `📕 <b>${esc(b.title)}</b>${bkSize(size) ? "\nالحجم: " + bkSize(size) : ""}\nالملف أكبر من حد تيليجرام المباشر، فهتلاقيه هنا:\n${b.url}`).catch(() => {});
-}
-
 function menuKb(staff) {
   const rows = [
     [{ text: "📖 القرآن الكريم", callback_data: "m:s:quran" }, { text: "🎮 الألعاب", callback_data: "m:s:games" }],
@@ -6093,17 +5968,14 @@ const MENU_SECTIONS = {
   about: { title: "عن البوت", icon: "ℹ️", rows: [] },
 };
 
-async function bkCountActive(env) {
-  try { const r = await q1(env, `SELECT count(*) AS n FROM bk_books WHERE active = 1`); return r && r.n ? Number(r.n) : 0; } catch (_) { return 0; }
-}
-function menuHomeText(env, isGroup, firstName, bkCount) {
+function menuHomeText(env, isGroup, firstName) {
   const who = firstName ? `، ${esc(firstName)}` : "";
   return [
     `◆ <b>${esc(title(env))}</b> ◆`,
     `───────────────`,
     isGroup
       ? `أهلاً${who} 👋 كل حاجة بأزرار تحت.`
-      : `أهلاً${who} 👋 مساعدك في المذاكرة والجروبات — كتب، ألعاب، نقاط، وذكاء.`,
+      : `أهلاً${who} 👋 مساعدك في الجروبات — ألعاب، نقاط، ذكاء، وأدوات.`,
     ``,
     `🎮 العب · 💰 اجمع نقاط · 😄 فرفشة`,
     `⌨️ أو اكتب الكلمة لوحدها من غير سلاش`,
@@ -6152,8 +6024,7 @@ function homeKb(isGroup, staff) {
 async function cmdMenu(env, msg) {
   const isGroup = msg.chat.type !== "private";
   const staff = await menuStaff(env, msg.chat.id, msg.from.id, isGroup);
-  const bk = isGroup ? 0 : await bkCountActive(env);
-  return send(env, msg.chat.id, menuHomeText(env, isGroup, msg.from.first_name, bk), homeKb(isGroup, staff));
+  return send(env, msg.chat.id, menuHomeText(env, isGroup, msg.from.first_name), homeKb(isGroup, staff));
 }
 
 async function runAsCommand(env, cb, chatId, name, args) {
@@ -6171,7 +6042,7 @@ async function cbMenu(env, cb, chatId, msgId, tgId, parts) {
   await answerCb(env, cb.id);
   const back = [[{ text: "◀ رجوع", callback_data: "m:home" }]];
 
-  if (kind === "home") return edit(env, chatId, msgId, menuHomeText(env, isGroup, cb.from.first_name, isGroup ? 0 : await bkCountActive(env)), homeKb(isGroup, staff));
+  if (kind === "home") return edit(env, chatId, msgId, menuHomeText(env, isGroup, cb.from.first_name), homeKb(isGroup, staff));
   if (kind === "help") {
     return edit(env, chatId, msgId, staff ? HELP_MOD : HELP_USER,
       [[{ text: "◀ رجوع", callback_data: "m:home" }]]);
@@ -7633,7 +7504,7 @@ export default {
     env.__origin = url.origin;
 
     if (url.pathname === "/" || url.pathname === "/health") {
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "cfmodels") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "cfmodels") {
         const list = String(url.searchParams.get("list") || "@cf/meta/llama-3.3-70b-instruct-fp8-fast,@cf/openai/gpt-oss-20b,@cf/qwen/qwen3-30b-a3b-fp8,@cf/meta/llama-3.1-8b-instruct-fp8-fast,@cf/google/gemma-3-12b-it,@cf/mistralai/mistral-small-3.1-24b-instruct").split(",").map((x) => x.trim()).filter(Boolean);
         const res = [];
         for (const m of list) {
@@ -7642,7 +7513,7 @@ export default {
         }
         return json({ ok: true, res });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "ytclear") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "ytclear") {
         await ytInit(env);
         const before = await qa(env, `SELECT id, name, cid, active FROM yt_channels`).catch(() => []);
         await run(env, `DELETE FROM yt_channels`).catch(() => {});
@@ -7650,10 +7521,10 @@ export default {
         const after = await qa(env, `SELECT id FROM yt_channels`).catch(() => []);
         return json({ ok: true, before, after });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "menu") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "menu") {
         return json({ ok: true, sections: SECTIONS.map((x) => x.id), menuKb: menuKb(false), privateMenu: privateMenu(env, Number(String(env.ADMIN_IDS || "0").split(",")[0]) || 0) });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "ytcron") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "ytcron") {
         const t0 = Date.now();
         await ytCron(env).catch(() => {});
         const chs = await qa(env, `SELECT id, name, cid, active FROM yt_channels ORDER BY sort`).catch(() => []);
@@ -7665,76 +7536,11 @@ export default {
         }
         return json({ ok: true, ms: Date.now() - t0, chans: out });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "bktest") {
-        await bkInit(env);
-        const u = url.searchParams.get("url") || "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf";
-        const to = Number(url.searchParams.get("to") || 1);
-        await run(env, `INSERT OR REPLACE INTO bk_books (id, subject, title, publisher, kind, url, size, active, sort, added_at) VALUES ('_t1','arabic','تجربة','', 'ministry', ?, 0, 1, 0, ?)`, u, Date.now()).catch(() => {});
-        const row = await q1(env, `SELECT id, url FROM bk_books WHERE id = '_t1'`).catch(() => null);
-        let e1 = null;
-        try { await api(env, "sendDocument", { chat_id: to, document: u, caption: "t" }); } catch (e) { e1 = String((e && e.message) || e).slice(0, 200); }
-        await run(env, `DELETE FROM bk_books WHERE id = '_t1'`).catch(() => {});
-        return json({ ok: true, row, e1, errs: await qa(env, `SELECT kind, detail FROM errors WHERE kind LIKE 'api:%' ORDER BY id DESC LIMIT 3`).catch(() => []) });
-      }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "bkdiag") {
-        const out = {};
-        try {
-          const r = await withTimeout(fetch(BK_MANIFEST, { headers: { "cache-control": "no-cache" } }), 15000);
-          out.status = r.status;
-          const txt = await r.text();
-          out.len = txt.length;
-          try {
-            if (env.BAK) { const rs = await withTimeout(env.BAK.fetch(new Request(BK_MANIFEST)), 12000); out.svc = rs.status; const st = await rs.text(); out.svcLen = st.length; out.svcHead = st.slice(0, 120); const si = st.indexOf('{"books"'); out.svcIdx = si; try { out.svcBooks = si >= 0 ? (JSON.parse(st.slice(si)).books || []).length : null; } catch (e) { out.svcParse = String(e).slice(0, 120); } }
-            else out.svc = "no-binding";
-          } catch (e) { out.svc = String((e && e.message) || e).slice(0, 120); }
-          out.proxies = [];
-          for (const p of BK_PROXIES) {
-            try {
-              const rp = await withTimeout(fetch(p + encodeURIComponent(BK_MANIFEST)), 15000);
-              const pt = await rp.text();
-              const i = pt.indexOf('{"books"');
-              let n = null; if (i >= 0) { try { n = (JSON.parse(pt.slice(i)).books || []).length; } catch (e) {} }
-              out.proxies.push({ p: p.slice(8, 34), status: rp.status, len: pt.length, books: n });
-            } catch (e) { out.proxies.push({ p: p.slice(8, 34), err: String((e && e.message) || e).slice(0, 80) }); }
-          }
-          out.baked = BK_BAKED && BK_BAKED.books ? BK_BAKED.books.length : 0;
-          let j = null; try { j = JSON.parse(txt); } catch (e) { out.parseErr = String(e).slice(0, 120); }
-          const books = j ? (Array.isArray(j) ? j : (j.books || [])) : [];
-          out.books = books.length;
-          if (books[0]) {
-            try {
-              await run(env, `INSERT INTO bk_books (id, subject, title, publisher, kind, url, size, active, sort, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?)`,
-                String(books[0].id), String(books[0].subject || "other"), String(books[0].title || ""), String(books[0].publisher || ""), String(books[0].kind || "external"), String(books[0].url), Number(books[0].size) || 0, Date.now());
-              out.insert = "ok";
-            } catch (e) { out.insert = String((e && e.message) || e).slice(0, 200); }
-          }
-        } catch (e) { out.err = String((e && e.message) || e).slice(0, 200); }
-        out.cache = await kvGet(env, "bk:manifest").then((c) => (c && c.v ? String(c.v).length : null)).catch((e) => "kv:" + String(e).slice(0, 80));
-        out.users = await qa(env, `SELECT tg_id, username, first_name, msg_count, last_seen FROM users ORDER BY last_seen DESC LIMIT 6`).catch(() => []);
-        out.count = await q1(env, `SELECT count(*) AS n FROM bk_books`).catch(() => null);
-        return json({ ok: true, ...out });
-      }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "bkreal") {
-        const admins = String(env.ADMIN_IDS || "").split(",").map((x) => x.trim()).filter(Boolean);
-        const to = Number(url.searchParams.get("to") || admins[0] || 0);
-        const id = url.searchParams.get("id") || "b03";
-        await bkSync(env);
-        const b = await q1(env, `SELECT * FROM bk_books WHERE id = ?`, id).catch(() => null);
-        let res = null, err = null;
-        try { res = await api(env, "sendDocument", { chat_id: to, document: b.url, caption: String(b.title || "").slice(0, 120) }); }
-        catch (e) { err = String((e && e.message) || e).slice(0, 240); }
-        let del = null;
-        if (res && res.message_id && url.searchParams.get("del") === "1") {
-          try { del = await api(env, "deleteMessage", { chat_id: to, message_id: res.message_id }); }
-          catch (e) { del = String((e && e.message) || e).slice(0, 160); }
-        }
-        return json({ ok: true, admins, to, id, url: b && b.url, msg_id: res && res.message_id, file_id: res && res.document && res.document.file_id, file_name: res && res.document && res.document.file_name, file_size: res && res.document && res.document.file_size, err, del });
-      }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "cmds") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "cmds") {
         const sq = await q1(env, `SELECT COUNT(*) AS n FROM surahs`);
         return json({ ok: true, n: Object.keys(COMMANDS).length, surahs: (sq && sq.n) || 0, cmds: Object.keys(COMMANDS), aliases: Object.keys(AR_ALIASES) });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "slprobe") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "slprobe") {
         const testChat = 999000111;
         const res = {};
         const cities = [{ name: "القاهرة", country: "مصر", lat: 30.06263, lon: 31.24967, tz: "Africa/Cairo" }, { name: "الإسكندرية", country: "مصر", lat: 31.2001, lon: 29.9187, tz: "Africa/Cairo" }];
@@ -7748,7 +7554,7 @@ export default {
         await run(env, `DELETE FROM xkv WHERE k IN (?, ?)`, `city:${testChat}`, `sl:${testChat}:${tzNow("Africa/Cairo").key}`);
         return json({ ok: true, res });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "cronprobe") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "cronprobe") {
         const testChat = 999000111;
         const city = { name: "القاهرة", country: "مصر", lat: 30.06263, lon: 31.24967, tz: "Africa/Cairo" };
         await citySet(env, testChat, city);
@@ -7769,7 +7575,7 @@ export default {
         const fmt = (arr) => arr.map((x) => ({ m: x.m, chat: x.p && x.p.chat_id, txt: String((x.p && x.p.text) || "").replace(/<[^>]+>/g, "") }));
         return json({ ok: true, now: hh + ":" + mm, rem: fmt(remOut), sl: fmt(slOut), slMarked: !!(marked && marked.v) });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "sim") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "sim") {
         const tg = Number(url.searchParams.get("to") || String(env.ADMIN_IDS || "0").split(",")[0] || 0);
         const list = url.searchParams.getAll("t");
         const cbs = url.searchParams.getAll("cb");
@@ -7795,26 +7601,36 @@ export default {
         }
         return json({ ok: true, count: results.length, results });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "start") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "sim2") {
+        const steps = url.searchParams.getAll("step");
+        const chatId = Number(url.searchParams.get("chat") || "-1001234567890");
+        const priv = url.searchParams.get("type") === "private";
+        const chat = priv ? { id: chatId, type: "private", first_name: "محمد" } : { id: chatId, type: "supergroup", title: "جروب تجربة" };
+        const results = [];
+        for (const s of steps) {
+          const q = String(s).split("|");
+          const uid = Number(q[0]), how = q[1], body = q.slice(2).join("|");
+          const from = { id: uid, is_bot: false, first_name: "عضو" + String(uid).slice(-3), username: "u" + uid, language_code: "ar" };
+          SIM = [];
+          let err = null;
+          try {
+            if (how === "c") await handleUpdate(env, { update_id: 7, callback_query: { id: "cb" + uid, from, data: body, message: { message_id: 1, chat, date: Math.floor(Date.now() / 1000), text: "x" } } });
+            else await handleUpdate(env, { update_id: 7, message: { message_id: 1, from, chat, date: Math.floor(Date.now() / 1000), text: body } });
+          } catch (e) { err = String((e && e.message) || e).slice(0, 300); }
+          const out = SIM; SIM = null;
+          results.push({ step: String(s).slice(0, 120), err, n: out.length, out: out.map((x) => ({ m: x.m,
+            ans: x.m === "answerCallbackQuery" ? String(x.p.text || "") : "",
+            txt: String((x.p && (x.p.text || x.p.caption)) || "").replace(/<[^>]+>/g, "").slice(0, 400),
+            kb: (x.p && x.p.reply_markup && x.p.reply_markup.inline_keyboard || []).map((r) => r.map((b) => b.text + "«" + (b.callback_data || "") + "»").join(" | ")) })) });
+        }
+        return json({ ok: true, count: results.length, results });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "start") {
         const tg = Number(url.searchParams.get("to") || String(env.ADMIN_IDS || "0").split(",")[0] || 0);
-        const bk = await bkCountActive(env);
         const kb = privateMenu(env, tg);
-        return json({ ok: true, bk, text: menuHomeText(env, false, "محمد", bk), kb: kb.map((r) => r.map((b) => ({ t: b.text, u: b.url || null, c: b.callback_data || null }))) });
+        return json({ ok: true, text: menuHomeText(env, false, "محمد"), kb: kb.map((r) => r.map((b) => ({ t: b.text, u: b.url || null, c: b.callback_data || null }))) });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "bkrefresh") {
-        await bkInit(env);
-        await kvSet(env, "bk:manifest", "", 1).catch(() => {});
-        await run(env, `DELETE FROM bk_books`).catch(() => {});
-        const m = await bkSync(env);
-        const rows = await qa(env, `SELECT id, subject, title, size FROM bk_books ORDER BY id LIMIT 3`).catch(() => []);
-        const n = await q1(env, `SELECT count(*) AS n FROM bk_books`).catch(() => null);
-        return json({ ok: true, source: m && m.at ? "manifest" : "none", books: (m && m.books || []).length, rows, count: n });
-      }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "books") {
-        const p = await bkPanel(env, url.searchParams.get("subject") || null);
-        return json({ ok: true, text: p.text, kb: p.kb, rows: await qa(env, `SELECT id, subject, title, kind, size, url FROM bk_books ORDER BY subject, sort`).catch(() => []) });
-      }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "yt") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "yt") {
         try {
           const addcid = url.searchParams.get("addcid");
           if (addcid) {
@@ -7829,7 +7645,7 @@ export default {
           return json({ ok: true, text: p.text, kb: p.kb, chans: await qa(env, `SELECT id, name, cid, active FROM yt_channels ORDER BY sort`) });
         } catch (e) { return json({ ok: false, error: String((e && e.message) || e).slice(0, 300) }); }
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "vid") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "vid") {
         const t0 = Date.now();
         let out = null;
         try { out = await aiVideoGen(env, url.searchParams.get("q") || "a cat walking on a sunny street"); }
@@ -7842,7 +7658,7 @@ export default {
         const magic = out && out.bytes ? String.fromCharCode(...out.bytes.slice(4, 8)) : null;
         return json({ ok: true, vsent, magic, ms: Date.now() - t0, hasToken: !!env.HF_TOKEN, provider: (out && out.provider) || null, bytes: (out && out.bytes && out.bytes.length) || 0, err: (out && out.err) || null, last: await q1(env, `SELECT detail FROM errors WHERE kind = 'ai:vid' ORDER BY id DESC LIMIT 1`).catch(() => null) });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "text") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "text") {
         const out = {};
         for (const [nm, fn] of [["gemini", aiGemini], ["groq", aiGroq], ["workers", aiWorkers]]) {
           try { const t = await fn(env, "قول تمام بس", Date.now() + 20000); out[nm] = { ok: true, text: String(t).slice(0, 40) }; }
@@ -7850,7 +7666,7 @@ export default {
         }
         return json({ ok: true, aiModel: env.AI_MODEL || null, groqModel: env.GROQ_MODEL || null, has: { google: !!env.GOOGLE_AI_KEY, groq: !!env.GROQ_KEY, ai: !!env.AI }, providers: out });
       }
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && url.searchParams.get("probe") === "img") {
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "img") {
         const t0 = Date.now();
         const im = await aiImageGen(env, url.searchParams.get("q") || "a small red apple on a white table", url.searchParams.get("style") || "real", url.searchParams.get("size") || "sq");
         let sent = null;
@@ -7862,7 +7678,7 @@ export default {
         return json({ ok: true, fails: IMG_LAST_FAILS, ms: Date.now() - t0, sent, provider: (im && im.provider) || null, bytes: (im && im.bytes && im.bytes.length) || 0, jpeg: !!(im && im.bytes && im.bytes[0] === 0xFF && im.bytes[1] === 0xD8), last: await q1(env, `SELECT detail FROM errors WHERE kind = 'ai:img' ORDER BY id DESC LIMIT 1`).catch(() => null) });
       }
       let dbg;
-      if (url.pathname === "/health" && url.searchParams.get("k") === env.DBG_KEY && env.DB) { try { dbg = (await qa(env, `SELECT kind, detail, ts FROM errors WHERE kind LIKE 'ai:%' OR kind LIKE 'api:send%' ORDER BY id DESC LIMIT 14`)).map((r) => r.kind + " @" + new Date(r.ts).toISOString().slice(11, 19) + "Z: " + String(r.detail).slice(0, 260)); } catch (_) {} }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && env.DB) { try { dbg = (await qa(env, `SELECT kind, detail, ts FROM errors WHERE kind LIKE 'ai:%' OR kind LIKE 'api:send%' ORDER BY id DESC LIMIT 14`)).map((r) => r.kind + " @" + new Date(r.ts).toISOString().slice(11, 19) + "Z: " + String(r.detail).slice(0, 260)); } catch (_) {} }
       return json({ ok: true, bot: title(env), version: VERSION, mode: "group-admin", ai: !!env.AI, recent: dbg });
     }
 
