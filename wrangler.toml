@@ -16,7 +16,3 @@ database_id = "ضع-معرّف-قاعدة-البيانات-هنا"
 
 [ai]
 binding = "AI"
-
-[[services]]
-binding = "BAK"
-service = "bakaloria"

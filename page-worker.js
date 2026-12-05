@@ -101,8 +101,7 @@ const PAGE = `<!doctype html>
   </div>
   <div class="stats">
     <div class="stat"><b>212</b><span>أمر جاهز</span></div>
-    <div class="stat"><b>69</b><span>ملف بكالوريا</span></div>
-    <div class="stat"><b>15</b><span>مادة دراسية</span></div>
+    <div class="stat"><b>١١٤</b><span>سورة قرآنية</span></div>
     <div class="stat"><b>24/7</b><span>من غير توقف</span></div>
   </div>
 </div>

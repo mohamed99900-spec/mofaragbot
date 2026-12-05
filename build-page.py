@@ -3,7 +3,6 @@
 
 المصادر:
   - عدد الأوامر: من البوت اللايف نفسه (probe=cmds)
-  - عدد ملفات البكالوريا والمواد: من library.json بتاع تطبيق بكالوريا
 
 الاستخدام:
   python3 build-page.py            # يبني index.html + page-worker.js
@@ -12,7 +11,6 @@
 import json, sys, uuid, urllib.request, urllib.parse
 
 BOT = "https://mohamed-bot.mofarag.workers.dev"
-LIB = "https://bakaloria.mofarag.workers.dev/data/library.json"
 ACCOUNT = "04412dd3238c05f57f7e758118e600d3"
 WORKER = "mofaragbot"
 
@@ -32,18 +30,10 @@ def live_counts():
 def ar_digits(n):
     return "".join(chr(0x0660 + int(c)) if c.isdigit() else c for c in str(n))
 
-def library_stats():
-    d = get_json(LIB)
-    books = d if isinstance(d, list) else d.get("books", [])
-    subs = {b.get("subject") for b in books if b.get("subject")}
-    assert len(books) > 0, "المكتبة رجعت فاضية"
-    return len(books), len(subs)
-
 def main():
     cmds, surahs = live_counts()
-    books, subjects = library_stats()
     html = open("index.template.html", encoding="utf8").read()
-    for k, v in (("{{CMDS}}", cmds), ("{{BOOKS}}", books), ("{{SUBJECTS}}", subjects), ("{{SURAHS_AR}}", ar_digits(surahs))):
+    for k, v in (("{{CMDS}}", cmds), ("{{SURAHS_AR}}", ar_digits(surahs))):
         assert k in html, f"placeholder ناقص: {k}"
         html = html.replace(k, str(v))
     assert "{{" not in html, "فيه placeholder ماتعوّضش"
@@ -63,7 +53,7 @@ def main():
 };
 """
     open("page-worker.js", "w", encoding="utf8").write(worker)
-    print(f"built: cmds={cmds} surahs={surahs} books={books} subjects={subjects}")
+    print(f"built: cmds={cmds} surahs={surahs}")
 
     if "--deploy" in sys.argv:
         tok = open('/tmp/cftok').read().strip()
