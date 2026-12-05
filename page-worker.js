@@ -1,14 +1,14 @@
-// صفحة بوت محمد فرج
+// صفحة بوت محمد فرج — مولّدة من build-page.py، متعدلهاش بالإيد
 const PAGE = `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>بوت محمد فرج — إدارة جروبات، مذاكرة، وذكاء اصطناعي</title>
-<meta name="description" content="بوت تيليجرام لإدارة الجروبات والحماية، ألعاب ونقاط، قرآن وأذكار، ذكاء اصطناعي للنص والصورة والفيديو، وقسم كتب البكالوريا.">
+<meta name="description" content="بوت تيليجرام لإدارة الجروبات والحماية، ألعاب ونقاط، قرآن وأذكار، مواقيت الصلاة والطقس، تذكيرات، وذكاء اصطناعي للنص والصورة والفيديو.">
 <meta name="theme-color" content="#0B0B0C">
 <meta property="og:title" content="بوت محمد فرج">
-<meta property="og:description" content="إدارة جروبات كاملة، ذكاء اصطناعي، وكتب البكالوريا — على تيليجرام.">
+<meta property="og:description" content="إدارة جروبات كاملة، مواقيت صلاة وتذكيرات، وذكاء اصطناعي — على تيليجرام.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%230B0B0C'/%3E%3Ctext x='50' y='68' font-size='52' text-anchor='middle' fill='%23E8C86A' font-family='serif'%3EM%3C/text%3E%3C/svg%3E">
 <style>
   :root{
@@ -96,13 +96,13 @@ const PAGE = `<!doctype html>
 <div class="hero wrap">
   <span class="kicker">● شغال 24/7 على Cloudflare</span>
   <h1>بوت واحد… لكل حاجة محتاجها</h1>
-  <p class="sub">إدارة جروبات كاملة مع حماية وعقوبات، ألعاب ونقاط، قرآن وأذكار، ذكاء اصطناعي للنص والصورة والفيديو، وقسم كتب البكالوريا — كله بأزرار من غير أوامر.</p>
+  <p class="sub">إدارة جروبات كاملة مع حماية وعقوبات، ألعاب ونقاط، قرآن وأذكار، ذكاء اصطناعي للنص والصورة والفيديو، ومواقيت صلاة وتذكيرات — كله بأزرار من غير أوامر.</p>
   <div class="cta">
     <a class="btn primary" href="https://t.me/MoFaragBot" target="_blank" rel="noopener">افتح البوت على تيليجرام ↗</a>
     <a class="btn ghost" href="https://bakaloria.mofarag.workers.dev/vendor/app/" target="_blank" rel="noopener">تطبيق بكالوريا</a>
   </div>
   <div class="stats">
-    <div class="stat"><b>192</b><span>أمر جاهز</span></div>
+    <div class="stat"><b>208</b><span>أمر جاهز</span></div>
     <div class="stat"><b>69</b><span>ملف بكالوريا</span></div>
     <div class="stat"><b>15</b><span>مادة دراسية</span></div>
     <div class="stat"><b>24/7</b><span>من غير توقف</span></div>
@@ -117,7 +117,8 @@ const PAGE = `<!doctype html>
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="9" rx="4.5"/><path d="M8 11v3M6.5 12.5h3"/><circle cx="15.8" cy="12" r="1"/><circle cx="17.8" cy="14.2" r="1"/></svg></div><h3>ألعاب ونقاط</h3><p>تريفيا، خمّن الرقم، نرد، حجر ورقة مقص، إكس أو — ونقاط ومستويات وترتيب ومتجر.</p></div>
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3.5"/><path d="M12 3v4"/><circle cx="9" cy="13" r="1.2"/><circle cx="15" cy="13" r="1.2"/><path d="M9.5 16.5h5"/></svg></div><h3>ذكاء اصطناعي</h3><p>تلخيص، ترجمة، شرح، كتابة — وتوليد صور وفيديو من وصف بسيط.</p></div>
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 016.5 3H20v15H6.5A2.5 2.5 0 004 20.5z"/><path d="M4 20.5A2.5 2.5 0 016.5 18H20v3H6.5A2.5 2.5 0 014 18.5z"/></svg></div><h3>قرآن وأذكار</h3><p>١١٤ سورة، استماع لقارئ، تفسير آية، أذكار الصباح والمساء، وسبحة إلكترونية.</p></div>
-    <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 4h4v16H4z"/><path d="M10 4h4v16h-4z"/><path d="M16.2 5l3.6 1-3 14-3.6-1z"/></svg></div><h3>كتب البكالوريا</h3><p>٦٩ ملف على ١٥ مادة — كتاب الوزارة والمراجعات والنماذج — بيتبعتلك PDF على طول.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></div><h3>مواقيت الصلاة</h3><p>مواقيت دقيقة لمدينتك، تنبيه مع كل صلاة، التاريخ الهجري، والطقس — من غير ما تفتح حاجة تانية.</p></div>
+    <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3a5 5 0 00-5 5v3.5L5.5 15h13L17 11.5V8a5 5 0 00-5-5z"/><path d="M10 18a2 2 0 004 0"/></svg></div><h3>تذكيرات</h3><p>«فكّرني 30m اتصل بأمي» — تذكير في الوقت اللي تحدده، وقبل كل صلاة بربع ساعة.</p></div>
     <div class="card"><div class="ic"><svg viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></div><h3>تطبيق بكالوريا</h3><p>مساعد مذاكرة كامل: شات لكل مادة، المواد والدروس، المكتبة، ونظام البكالوريا.</p></div>
   </div>
 </section>
@@ -138,7 +139,7 @@ const PAGE = `<!doctype html>
   <div class="chips">
     <span class="chip">/start</span><span class="chip" style="direction:rtl">نقاطي</span><span class="chip" style="direction:rtl">تخيل قطة</span>
     <span class="chip" style="direction:rtl">لخص نص</span><span class="chip" style="direction:rtl">ترجم</span><span class="chip" style="direction:rtl">فزورة</span>
-    <span class="chip" style="direction:rtl">قرآن</span><span class="chip" style="direction:rtl">أذكار</span><span class="chip" style="direction:rtl">كتب البكالوريا</span>
+    <span class="chip" style="direction:rtl">قرآن</span><span class="chip" style="direction:rtl">أذكار</span><span class="chip" style="direction:rtl">مواقيت</span><span class="chip" style="direction:rtl">فكرني 30m</span>
     <span class="chip">/help</span>
   </div>
 </section>
@@ -152,11 +153,12 @@ const PAGE = `<!doctype html>
 </body>
 </html>
 `;
+
 export default {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/health") return new Response("ok", { headers: { "content-type": "text/plain; charset=utf-8" } });
     if (url.pathname !== "/" && url.pathname !== "/index.html") return new Response("404", { status: 404 });
-    return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
+    return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60" } });
   },
 };
