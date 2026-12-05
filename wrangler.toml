@@ -1,0 +1,22 @@
+name = "mohamed-bot"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# الأسرار تتحدد بأمر: npx wrangler secret put TELEGRAM_BOT_TOKEN
+# (شوف README قسم النشر)
+
+[[kv_namespaces]]
+binding = "KV"
+id = "ضع-معرّف-الـKV-هنا"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mohamed-bot"
+database_id = "ضع-معرّف-قاعدة-البيانات-هنا"
+
+[ai]
+binding = "AI"
+
+[[services]]
+binding = "BAK"
+service = "bakaloria"
