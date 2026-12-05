@@ -3685,6 +3685,17 @@ async function runCron(env) {
   await slCron(env).catch(() => {});
   await remCron(env).catch(() => {});
   await duelRemind(env, DUEL_REMIND_MS).catch(() => {});
+  const nowT = Date.now();
+  // بطولة اتفتح تسجيلها ومحدش بدأها، أو بطولة واقفة يوم كامل: بنقفلها عشان متقفلش الجروب
+  const staleReg = await qa(env, `SELECT id, chat_id, msg_id FROM tours WHERE status = 'reg' AND created_at < ?`, nowT - 3600000).catch(() => []);
+  for (const t of staleReg) {
+    const r = await run(env, `UPDATE tours SET status = 'cancel', ver = ver + 1 WHERE id = ? AND status = 'reg'`, t.id).catch(() => null);
+    if (!(r && r.meta && r.meta.changes > 0)) continue;
+    if (t.msg_id) await edit(env, t.chat_id, t.msg_id, `⌛ البطولة اتلغت — محدش بدأها في ساعة.`, []).catch(() => {});
+    await send(env, t.chat_id, `⌛ <b>بطولة اتلغت</b>\n${LINE}\nالتسجيل فضل مفتوح ساعة ومحدش بدأها. اكتب <code>/بطولة</code> لو عايزين واحدة جديدة.`).catch(() => {});
+  }
+  const stalePlay = await qa(env, `SELECT id FROM tours WHERE status = 'play' AND created_at < ?`, nowT - 86400000).catch(() => []);
+  for (const t of stalePlay) await run(env, `UPDATE tours SET status = 'cancel', ver = ver + 1 WHERE id = ? AND status = 'play'`, t.id).catch(() => {});
   const now = Date.now();
   const due = await qa(env, `SELECT * FROM sched WHERE at <= ? ORDER BY at LIMIT 20`, now);
   for (const s of due) {
@@ -4373,7 +4384,9 @@ const trRegKb = (t) => [[{ text: "🙋 سجّلني", callback_data: `p:xp:tr:${
 async function cmdTour(env, msg, args) {
   await xInit(env); if (xrGroupOnly(env, msg)) return;
   if (!(await isStaff(env, msg.chat.id, msg.from.id))) return xrReply(env, msg, `البطولة للأدمنز بس.`);
-  if (await q1(env, `SELECT id FROM tours WHERE chat_id = ? AND status IN ('reg','play')`, msg.chat.id)) return xrReply(env, msg, `في بطولة شغالة. استنوا لما تخلص.`);
+  const running = await q1(env, `SELECT id, status FROM tours WHERE chat_id = ? AND status IN ('reg','play')`, msg.chat.id);
+  if (running) return send(env, msg.chat.id, `🏆 في بطولة ${running.status === "reg" ? "بتسجل" : "شغالة"} دلوقتي.\n${LINE}\n${running.status === "reg" ? "استنوا لما تبدأ، أو الأدمن يلغيها ويبدأ واحدة جديدة." : "استنوا لما تخلص، أو الأدمن يلغيها."}`,
+    [[{ text: "❌ إلغاء البطولة الشغالة", callback_data: `p:xp:tr:${running.id}:c` }]], { reply_to_message_id: msg.message_id }).catch(() => {});
   const kind = duelKindOf(args) || "xo", size = /8|٨/.test(String(args)) ? 8 : 4, id = xrId();
   const t = { id, kind, size, players: [] };
   const r = await send(env, msg.chat.id, trRegText(t), trRegKb(t)).catch(() => null);
@@ -4399,6 +4412,11 @@ async function trStartRound(env, t, ids) {
 async function trFinishIf(env, t) {
   if (t.matches.some((m) => !m.w)) return false;
   const ws = t.matches.map((m) => m.w);
+  if (ws.length === 1 && t.players.length < 2) {
+    t.status = "cancel";
+    await send(env, t.chat_id, `❌ <b>البطولة اتلغت</b>\n${LINE}\nمبقاش فيها لاعبين كفاية.`).catch(() => {});
+    return true;
+  }
   if (ws.length === 1) {
     const m = t.matches[0], champ = m.w, runner = m.a === champ ? m.b : m.a;
     t.status = "done";
@@ -4431,6 +4449,12 @@ async function cbTour(env, cb, chatId, msgId, tgId, parts) {
   const t = await trLoad(env, parts[2]);
   if (!t || t.status === "done" || t.status === "cancel") return answerCb(env, cb.id, "البطولة دي خلصت");
   const act = parts[3];
+  if (act === "c") {
+    if (tgId !== t.creator && !(await isStaff(env, chatId, tgId))) return answerCb(env, cb.id, "للأدمن بس");
+    t.status = "cancel"; await trSave(env, t);
+    await answerCb(env, cb.id, "اتلغت ❌");
+    return edit(env, chatId, msgId, `❌ البطولة اتلغت. اكتب <code>/بطولة</code> لو عايزين واحدة جديدة.`, []).catch(() => {});
+  }
   if (t.status !== "reg") return answerCb(env, cb.id, "البطولة بدأت");
   if (act === "j") {
     if (t.players.some((p) => p.id === tgId)) return answerCb(env, cb.id, "انت مسجل خلاص 👍");
