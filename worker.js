@@ -8,7 +8,7 @@
  */
 
 const VERSION = "2.0.0";
-const DBG_KEY = ""; // المفتاح بيجي من env.DBG_KEY على Cloudflare — متكتبهوش في الكود
+const DBG_KEY = ""; // المفتاح بيجي من env.DBG_KEY على Cloudflare
 const DEV = "محمد فرج";
 const DEFAULT_TITLE = "𝕸𝖔𝖍𝖆𝖒𝖊𝖉 𝕱𝖆𝖗𝖆𝖌";
 const LINE = "───────────────";
@@ -367,6 +367,7 @@ const HELP_USER = [
   `🕌 <b>الصلاة والطقس</b>`,
   `<code>/مواقيت</code> · <code>/مدينتي الإسكندرية</code> · <code>/تنبيه_الصلاة</code> · <code>/طقس</code>`,
   `⏰ <code>/فكرني 30m اتصل بأمي</code> · <code>/تذكيراتي</code>`,
+  `,🍅 <code>/مذاكرة 25</code> مؤقت بومودورو · <code>/مذاكرة ايقاف</code>`,,
   ``,
   `🔒 <code>/الخصوصية</code> — بيتخزن إيه وبيطلع إيه بره`,
   `───────────────`,
@@ -3910,6 +3911,26 @@ async function cmdRemindList(env, msg, args) {
   return xrReply(env, msg, [`⏰ <b>تذكيراتك</b>`, LINE, ...rows.map((r) => `• ${esc(String(r.text).slice(0, 60))} — بعد ${arDur(Math.max(1, Math.round((r.at - Date.now()) / 60000)))}`)].join("\n"), kb);
 }
 
+async function cmdStudy(env, msg, args) {
+  await xInit(env);
+  const a = String(args || "").trim();
+  if (/ايقاف|إيقاف|وقف|الغاء|إلغاء|الغاء|stop|off/i.test(a)) {
+    await run(env, `DELETE FROM rem WHERE uid = ? AND text LIKE '🍅%'`, msg.from.id);
+    return xrReply(env, msg, `تمام، وقفت جلسة المذاكرة 🍅`);
+  }
+  const m = a.match(/(\d+)/);
+  const focus = m ? Math.min(180, Math.max(5, parseInt(m[1], 10))) : 25;
+  const brk = 5;
+  const now = Date.now();
+  const nm = msg.from.first_name || "";
+  await run(env, `DELETE FROM rem WHERE uid = ? AND text LIKE '🍅%'`, msg.from.id);
+  await run(env, `INSERT INTO rem (chat_id, uid, name, at, text, done, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)`,
+    msg.chat.id, msg.from.id, nm, now + focus * 60000, `🍅 خلصت ${focus} دقيقة مذاكرة — خد ${brk} دقايق راحة`, now);
+  await run(env, `INSERT INTO rem (chat_id, uid, name, at, text, done, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)`,
+    msg.chat.id, msg.from.id, nm, now + (focus + brk) * 60000, `🍅 خلصت الراحة — يلا نكمّل ${focus} دقيقة`, now);
+  return xrReply(env, msg, `🍅 بدأنا — <b>${focus} دقيقة</b> مذاكرة وبعدها ${brk} دقايق راحة.\nهبعتلك لوحدي أول ما الوقت يخلص.\nللإيقاف: <code>/مذاكرة ايقاف</code>`);
+}
+
 async function cbSalat(env, cb, chatId, msgId, tgId, parts) {
   const a = parts[1];
   if (a === "c") { await answerCb(env, cb.id); return edit(env, chatId, msgId, `🏙 اكتب اسم مدينتك:\n<code>/مدينتي الإسكندرية</code>`, [[{ text: "◀ رجوع", callback_data: "m:c:salat" }]]); }
@@ -5319,6 +5340,7 @@ COMMANDS["تنبيه_الصلاة"] = cmdPrayerAlert; COMMANDS["تنبيه"] = c
 COMMANDS["طقس"] = cmdWeather; COMMANDS["weather"] = cmdWeather;
 COMMANDS["فكرني"] = cmdRemind; COMMANDS["ذكرني"] = cmdRemind; COMMANDS["remind"] = cmdRemind;
 COMMANDS["تذكيراتي"] = cmdRemindList; COMMANDS["reminders"] = cmdRemindList;
+COMMANDS["مذاكرة"] = cmdStudy; COMMANDS["بومودورو"] = cmdStudy; COMMANDS["study"] = cmdStudy; COMMANDS["pomo"] = cmdStudy;
 
 function parseCommand(text) {
   const m = String(text || "").match(/^\/([^\s@]+)(?:@([^\s]+))?(?:\s+([\s\S]*))?$/);
@@ -5335,7 +5357,6 @@ function privateMenu(env, tgId) {
     rows[s.row].push({ text: `${s.icon} ${s.label}`, callback_data: `s:${s.id}` });
   }
   const clean = rows.filter(Boolean);
-  clean.push([{ text: "📱 تطبيق بكالوريا", url: "https://bakaloria.mofarag.workers.dev/vendor/app/" }]);
   if (isOwner(env, tgId)) clean.push([{ text: "◆ لوحة التحكم", callback_data: "s:admin" }]);
   return clean;
 }
@@ -5374,7 +5395,7 @@ function plainIndex() {
 
 // أوامر بتاخد كلام بعدها (كتم 10m / قرآن الكهف / تنظيف 20)
 const PLAIN_ARG = new Set(["تحدي","تحدى","كتم","تنظيف","قرآن","ايه","بحث_قران","ملف","رتبة","اقصى_حروف","اقصى_ايموجي","كلمات",
-  "استمع","سمع","تلاوة","قراء","صراحة","استفتاء","ميلادي","مدينتي","المدينة","فكرني","ذكرني","city","remind","تنبيه","تنبيه_الصلاة","طقس"].map(normAr));
+  "استمع","سمع","تلاوة","قراء","صراحة","استفتاء","ميلادي","مدينتي","المدينة","فكرني","ذكرني","city","remind","تنبيه","تنبيه_الصلاة","طقس","مذاكرة","بومودورو","study","pomo"].map(normAr));
 
 // كلمة عربية في أول الرسالة = نفس الأمر. مطابقة تامة على الكلمة الأولى، ومفيش أي تدخل في الكلام العادي.
 function plainCommand(text) {
@@ -5441,7 +5462,7 @@ async function handlePrivate(env, msg) {
       "استمع","سمع","تلاوة","قراء",
       "نكتة","فرفشة","فزورة","حزورة","مثل","امثال","أمثال",
       "مواقيت","مواقيت_الصلاة","salat","prayer","مدينتي","المدينة","city","تنبيه_الصلاة","تنبيه","طقس","weather",
-      "فكرني","ذكرني","remind","تذكيراتي","reminders"];
+      "فكرني","ذكرني","remind","تذكيراتي","reminders","مذاكرة","بومودورو","study","pomo"];
     if (PLAY.includes(cmd.name) && COMMANDS[cmd.name]) {
       await touchUser(env, msg.from);
       return COMMANDS[cmd.name](env, msg, cmd.args);
@@ -5906,7 +5927,6 @@ async function ytCron(env) {
 }
 
 /* ================= كتب البكالوريا (قسم في البوت) ================= */
-const BK_APP = "https://bakaloria.mofarag.workers.dev/vendor/app/";
 const BK_MANIFEST = "https://bakaloria.mofarag.workers.dev/data/library.json";
 const BK_BAKED = null; /*__BK_BAKED__*/
 const BK_PROXIES = ["https://api.codetabs.com/v1/proxy?quest=", "https://api.allorigins.win/raw?url="];
@@ -5979,7 +5999,7 @@ async function bkPanel(env, subject) {
   await bkSync(env);
   const rows = await qa(env, `SELECT * FROM bk_books WHERE active = 1 ORDER BY subject, sort, title`).catch(() => []);
   if (!rows.length) {
-    return { text: `📚 <b>كتب البكالوريا</b>\n${LINE}\n<i>الملفات بتتجهز وبتترفع. القسم هيتفتح أول ما أول كتاب يوصل.</i>`, kb: [[{ text: "📱 تطبيق بكالوريا", url: BK_APP }], [{ text: "◀ رجوع", callback_data: "s:home" }]] };
+    return { text: `📚 <b>كتب البكالوريا</b>\n${LINE}\n<i>الملفات بتتجهز وبتترفع. القسم هيتفتح أول ما أول كتاب يوصل.</i>`, kb: [[{ text: "◀ رجوع", callback_data: "s:home" }]] };
   }
   if (!subject) {
     const counts = {};
@@ -5990,7 +6010,7 @@ async function bkPanel(env, subject) {
       const label = BK_SUBJECTS[sid] || sid;
       kb.push([{ text: `${label} (${counts[sid]})`, callback_data: "bk:s:" + sid }]);
     }
-    kb.push([{ text: "📱 تطبيق بكالوريا", url: BK_APP }, { text: "◀ رجوع", callback_data: "s:home" }]);
+    kb.push([{ text: "◀ رجوع", callback_data: "s:home" }]);
     return { text: lines.join("\n"), kb };
   }
   const list = rows.filter((r) => r.subject === subject);
@@ -6062,6 +6082,7 @@ const MENU_SECTIONS = {
     [{ text: "📖 القرآن", callback_data: "m:c:quran" }, { text: "🤲 الأذكار", callback_data: "m:c:adhkar" }],
     [{ text: "📿 السبحة", callback_data: "m:c:tasbih" }, { text: "📎 مكتبة الملفات", callback_data: "m:c:files" }],
     [{ text: "🕌 مواقيت الصلاة", callback_data: "m:c:salat" }, { text: "⏰ فكّرني", callback_data: "m:c:remind" }],
+    [{ text: "🍅 مؤقت مذاكرة", callback_data: "m:c:study" }],
     [{ text: "🌤 الطقس", callback_data: "m:c:weather" }, { text: "🆔 رقمي", callback_data: "m:c:id" }],
   ] },
   admin: { title: "الإدارة والحماية", icon: "🛡", rows: [
@@ -6083,7 +6104,6 @@ function menuHomeText(env, isGroup, firstName, bkCount) {
     isGroup
       ? `أهلاً${who} 👋 كل حاجة بأزرار تحت.`
       : `أهلاً${who} 👋 مساعدك في المذاكرة والجروبات — كتب، ألعاب، نقاط، وذكاء.`,
-    ...(!isGroup ? [``, `📱 التطبيق من زرار «تطبيق بكالوريا» تحت`] : []),
     ``,
     `🎮 العب · 💰 اجمع نقاط · 😄 فرفشة`,
     `⌨️ أو اكتب الكلمة لوحدها من غير سلاش`,
@@ -6126,10 +6146,7 @@ async function cmdPrivacy(env, msg) {
 }
 
 function homeKb(isGroup, staff) {
-  const kb = menuKb(staff);
-  if (isGroup) return kb;
-  kb.push([{ text: "📱 تطبيق بكالوريا", url: "https://bakaloria.mofarag.workers.dev/vendor/app/" }]);
-  return kb;
+  return menuKb(staff);
 }
 
 async function cmdMenu(env, msg) {
@@ -6184,7 +6201,7 @@ async function cbMenu(env, cb, chatId, msgId, tgId, parts) {
 
   if (kind === "c") {
     const ok = ["trivia","guess","dice","rps","xo","duel","duels","end","wallet","top","shop","quran","adhkar","tasbih","files","id",
-      "فاتني","تخيل","تصدير","بحث","salat","remind","weather","مواقيت","تذكيراتي","طقس"];
+      "فاتني","تخيل","تصدير","بحث","salat","remind","weather","study","مواقيت","تذكيراتي","طقس","مذاكرة"];
     if (ok.includes(val)) return runAsCommand(env, cb, chatId, val);
     return;
   }
