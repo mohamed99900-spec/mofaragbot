@@ -2417,7 +2417,7 @@ async function winAdd(env, chatId, tgId, kind, win) {
 async function pointsLine(env, chatId, tgId, pts) {
   if (!pts) return "";
   const w = await walletOf(env, chatId, tgId).catch(() => null);
-  return `💰 كسبت <b>+${pts}</b> نقطة · مجموعك: <b>${(w && w.points) || 0}</b>`;
+  return `💰 كسبت <b>+${pts}</b> نقطة · مجموعك: <b>${nf((w && w.points) || 0)}</b>`;
 }
 
 async function gameBusy(env, chatId, msg) {
@@ -2899,7 +2899,7 @@ async function wheelSpin(env, chatId, tgId) {
     `<b>عجلة الحظ</b> 🎡`, LINE,
     `وقفت على: <b>${seg.t}</b>`,
     seg.p > 0 ? `كسبت <b>${seg.p}</b> نقطة` : `المرة الجاية تبقى أحسن`,
-    `رصيدك: <b>${(w && w.points) || 0}</b>`,
+    `رصيدك: <b>${nf((w && w.points) || 0)}</b>`,
   ].join("\n");
 }
 async function cmdWheel(env, msg) {
@@ -3031,25 +3031,27 @@ async function investRun(env, chatId, tgId, amount) {
   const wait = isOwner(env, tgId) ? 0 : INV_CD_MS - (now - (b.last_inv || 0));
   if (wait > 0) return { text: `الاستثمار كل 5 دقايق — استنى <b>${Math.ceil(wait / 1000)}</b> ثانية ⏳` };
   const w = await walletOf(env, chatId, tgId);
-  const bal = w.points || 0;
-  if (bal < INV_MIN) return { text: `محتاج <b>${INV_MIN}</b> نقطة على الأقل عشان تستثمر.` };
-  let bet = Number(amount) || Math.min(100, bal);
-  bet = Math.min(bet, bal);
-  if (bet < INV_MIN) bet = Math.min(INV_MIN, bal);
-  if (!(await debit(env, chatId, tgId, bet, false))) return { text: `رصيدك مش كفاية.` };
-  const mult = Math.round((0.4 + Math.random() * 1.6) * 100) / 100;   // عشوائي متصل من ×0.4 لـ ×2
-  const profit = Math.round(bet * (mult - 1));
-  const back = bet + profit;
-  if (back > 0) await addPoints(env, chatId, tgId, back);
+  const balB = toB(w.points);
+  const minB = BigInt(INV_MIN);
+  if (balB < minB) return { text: `محتاج <b>${INV_MIN}</b> نقطة على الأقل عشان تستثمر.` };
+  let betB = xrBig(amount);
+  if (betB <= 0n) betB = balB < 100n ? balB : 100n;
+  if (betB > balB) betB = balB;
+  if (betB < minB) betB = balB < minB ? balB : minB;
+  if (!(await debit(env, chatId, tgId, betB, false))) return { text: `رصيدك مش كفاية.` };
+  const pct = 40 + Math.floor(Math.random() * 161);                    // 40..200 → ×0.40 لـ ×2.00
+  const profitB = clampB(rdiv(betB * BigInt(pct - 100), 100n));         // تقريب نص لفوق
+  const backB = clampB(betB + profitB);
+  if (backB > 0n) await addPoints(env, chatId, tgId, backB);
   await run(env, `UPDATE bank SET last_inv = ? WHERE chat_id = ? AND tg_id = ?`, now, chatId, tgId).catch(() => {});
-  await xrLog(env, chatId, "invest", tgId, 0, profit, "bet " + bet);
+  await xrLog(env, chatId, "invest", tgId, 0, Number(clampB(profitB)), "bet " + betB.toString());
   const w2 = await walletOf(env, chatId, tgId);
   return {
     text: [
-      `<b>استثمار</b> ${profit >= 0 ? "📈 <b>مكسب</b>" : "📉 <b>خسارة</b>"}`, LINE,
-      `حطيت: <b>${nf(bet)}</b>`,
-      `العائد: <b>×${mult}</b>`,
-      profit >= 0 ? `رجعت: <b>${nf(back)}</b> (+${nf(profit)})` : `رجعت: <b>${nf(back)}</b> (${nf(profit)})`,
+      `<b>استثمار</b> ${profitB >= 0n ? "📈 <b>مكسب</b>" : "📉 <b>خسارة</b>"}`, LINE,
+      `حطيت: <b>${nf(betB)}</b>`,
+      `العائد: <b>×${(pct / 100).toFixed(2)}</b>`,
+      profitB >= 0n ? `رجعت: <b>${nf(backB)}</b> (+${nf(profitB)})` : `رجعت: <b>${nf(backB)}</b> (${nf(profitB)})`,
       `رصيدك: <b>${nf(w2.points)}</b>`,
     ].join("\n"),
   };
@@ -3105,27 +3107,28 @@ async function cmdSteal(env, msg) {
   if ((tw.points || 0) < INV_MIN) return xrReply(env, msg, `<b>${esc(tgt.name)}</b> مفلس — مفيش حاجة تتسرق 😅`);
   await run(env, `UPDATE bank SET last_steal = ? WHERE chat_id = ? AND tg_id = ?`, Date.now(), chatId, tgId).catch(() => {});
   if (Math.random() < 0.6) {
-    const tb0 = tw.points || 0;
-    const frac = 0.05 + Math.random() * 0.45;             // نسبة عشوائية متصلة 5% → 50%
-    let take = Math.round(tb0 * frac);
-    if (take < STEAL_MIN) take = Math.min(tb0, STEAL_MIN);
-    if (take > tb0) take = tb0;
-    if (take < 1) take = 1;
-    const got = await debit(env, chatId, tgt.id, take, false);
+    const tb0 = toB(tw.points);
+    const pct = 5 + Math.floor(Math.random() * 46);       // نسبة عشوائية متصلة 5% → 50%
+    let takeB = rdiv(tb0 * BigInt(pct), 100n);
+    if (takeB < BigInt(STEAL_MIN)) takeB = tb0 < BigInt(STEAL_MIN) ? tb0 : BigInt(STEAL_MIN);
+    if (takeB > tb0) takeB = tb0;
+    if (takeB < 1n) takeB = 1n;
+    const got = await debit(env, chatId, tgt.id, takeB, false);
     if (!got) return xrReply(env, msg, `الرصيد اتغير قبل ما تاخد حاجة — جرّب تاني بعدين.`);
-    await addPoints(env, chatId, tgId, take);
-    await xrLog(env, chatId, "steal", tgId, tgt.id, take, "ok");
+    await addPoints(env, chatId, tgId, takeB);
+    await xrLog(env, chatId, "steal", tgId, tgt.id, Number(clampB(takeB)), "ok");
     const w = await walletOf(env, chatId, tgId);
-    return xrReply(env, msg, [`🕵️ <b>سرقة ناجحة</b>`, LINE, `<b>${esc(msg.from.first_name)}</b> خد <b>${nf(take)}</b> نقطة من <b>${esc(tgt.name)}</b>`, `رصيدك: <b>${nf(w.points)}</b>`].join("\n"));
+    return xrReply(env, msg, [`🕵️ <b>سرقة ناجحة</b>`, LINE, `<b>${esc(msg.from.first_name)}</b> خد <b>${nf(takeB)}</b> نقطة من <b>${esc(tgt.name)}</b>`, `رصيدك: <b>${nf(w.points)}</b>`].join("\n"));
   }
   const my = await walletOf(env, chatId, tgId);
-  const myBal = my.points || 0;
-  let fine = Math.max(STEAL_FINE_MIN, Math.round(myBal * STEAL_FINE_PCT));
-  fine = Math.min(fine, myBal);
-  if (fine > 0 && await debit(env, chatId, tgId, fine, false)) await addPoints(env, chatId, tgt.id, fine);
-  await xrLog(env, chatId, "steal", tgId, tgt.id, -fine, "fail");
+  const myBal = toB(my.points);
+  let fineB = rdiv(myBal * 5n, 100n);                       // 5% من رصيدك
+  if (fineB < BigInt(STEAL_FINE_MIN)) fineB = BigInt(STEAL_FINE_MIN);
+  if (fineB > myBal) fineB = myBal;
+  if (fineB > 0n && await debit(env, chatId, tgId, fineB, false)) await addPoints(env, chatId, tgt.id, fineB);
+  await xrLog(env, chatId, "steal", tgId, tgt.id, -Number(clampB(fineB)), "fail");
   const w2 = await walletOf(env, chatId, tgId);
-  return xrReply(env, msg, [`🚨 <b>السرقة فشلت</b>`, LINE, `مسكوك متلبس! غرامة <b>${nf(fine)}</b> نقطة راحت لـ <b>${esc(tgt.name)}</b>`, `رصيدك: <b>${nf(w2.points)}</b>`].join("\n"));
+  return xrReply(env, msg, [`🚨 <b>السرقة فشلت</b>`, LINE, `مسكوك متلبس! غرامة <b>${nf(fineB)}</b> نقطة راحت لـ <b>${esc(tgt.name)}</b>`, `رصيدك: <b>${nf(w2.points)}</b>`].join("\n"));
 }
 async function cbBank(env, cb, chatId, msgId, tgId, parts) {
   const act = parts[1];
@@ -3305,11 +3308,11 @@ async function ownerSeed(env, chatId, tgId) {
 async function cmdSetBal(env, msg, args) {
   if (!isOwner(env, msg.from.id)) return xrReply(env, msg, `الأمر ده للمالك بس.`);
   const zero = /^(0|تصفير|صفر)$/.test(String(args || "").trim());
-  const n = zero ? 0 : xrNum(args);
-  if (!zero && !(n > 0)) return xrReply(env, msg, `اكتب المبلغ: <code>رصيد 100000000</code> أو <code>رصيد تصفير</code>.`);
+  const nB = zero ? 0n : clampB(xrBig(args));
+  if (!zero && !(nB > 0n)) return xrReply(env, msg, `اكتب المبلغ: <code>رصيد 100000000</code> أو <code>رصيد تصفير</code>.`);
   const chatId = msg.chat.id, tgId = msg.from.id;
   await run(env, `INSERT INTO points (chat_id, tg_id, points, spent, last_earn, last_daily) VALUES (?, ?, ?, 0, 0, 0)
-    ON CONFLICT(chat_id, tg_id) DO UPDATE SET points = excluded.points`, chatId, tgId, n).catch(() => {});
+    ON CONFLICT(chat_id, tg_id) DO UPDATE SET points = excluded.points`, chatId, tgId, nB.toString()).catch(() => {});
   const w = await walletOf(env, chatId, tgId);
   return xrReply(env, msg, `💰 <b>الرصيد اتظبط</b>\nرصيدك دلوقتي: <b>${nf(w.points)}</b>`);
 }
@@ -3363,21 +3366,23 @@ async function cmdLuckBet(env, msg, args) {
   const wait = isOwner(env, tgId) ? 0 : await cooled(env, `mg:luckbet:${chatId}:${tgId}`, LUCK_CD);
   if (wait) return xrReply(env, msg, `🍀 <b>حظ</b> — استنى <b>${wait}</b> ثانية ⏳`);
   const w = await walletOf(env, chatId, tgId);
-  const bal = w.points || 0;
-  if (bal < LUCK_MIN) return xrReply(env, msg, `محتاج <b>${LUCK_MIN}</b> نقطة على الأقل تلعب بيها.`);
-  let stake = xrNum(args) || LUCK_DEFAULT;
-  stake = Math.min(Math.max(stake, LUCK_MIN), bal);
-  if (!(await debit(env, chatId, tgId, stake, false))) return xrReply(env, msg, `رصيدك مش كفاية.`);
+  const balB = toB(w.points);
+  if (balB < BigInt(LUCK_MIN)) return xrReply(env, msg, `محتاج <b>${LUCK_MIN}</b> نقطة على الأقل تلعب بيها.`);
+  let stakeB = xrBig(args);
+  if (stakeB <= 0n) stakeB = BigInt(LUCK_DEFAULT);
+  if (stakeB < BigInt(LUCK_MIN)) stakeB = BigInt(LUCK_MIN);
+  if (stakeB > balB) stakeB = balB;
+  if (!(await debit(env, chatId, tgId, stakeB, false))) return xrReply(env, msg, `رصيدك مش كفاية.`);
   const win = Math.random() < LUCK_WIN;
-  const back = win ? stake * 2 : Math.round(stake / 2);
-  await addPoints(env, chatId, tgId, back);
-  await xrLog(env, chatId, "luck", tgId, 0, back - stake, "stake " + stake);
+  const backB = win ? clampB(stakeB * 2n) : clampB(rdiv(stakeB, 2n));
+  await addPoints(env, chatId, tgId, backB);
+  await xrLog(env, chatId, "luck", tgId, 0, Number(clampB(backB - stakeB)), "stake " + stakeB.toString());
   const w2 = await walletOf(env, chatId, tgId);
   return xrReply(env, msg, [
     win ? `🍀 <b>حظك حلو</b> — فلوسك اتضاعفت` : `😞 <b>حظك وحش</b> — راح نص المبلغ`,
     LINE,
-    `حطيت: <b>${nf(stake)}</b>`,
-    win ? `خدت: <b>${nf(back)}</b> (+${nf(stake)})` : `رجعلك: <b>${nf(back)}</b> (−${nf(stake - back)})`,
+    `حطيت: <b>${nf(stakeB)}</b>`,
+    win ? `خدت: <b>${nf(backB)}</b> (+${nf(stakeB)})` : `رجعلك: <b>${nf(backB)}</b> (−${nf(stakeB - backB)})`,
     `رصيدك: <b>${nf(w2.points)}</b>`,
     `<i>نسبة الكسب 35% — والتاني 65%. كل 10 دقايق.</i>`,
   ].join("\n"), [[{ text: "🍀 العب تاني", callback_data: "p:gm:1" }, { text: "🏦 حسابي", callback_data: "p:bnk:me" }]]);
@@ -4077,15 +4082,36 @@ async function cooled(env, key, secs) {
   return 0;
 }
 async function debit(env, chatId, uid, n, spent, why) {
-  const r = await run(env, `UPDATE points SET points = points - ?, spent = spent + ? WHERE chat_id = ? AND tg_id = ? AND points >= ?`, n, spent ? n : 0, chatId, uid, n);
+  const v = clampB(toB(n)).toString();
+  const r = await run(env, `UPDATE points SET points = points - CAST(? AS INTEGER), spent = spent + CAST(? AS INTEGER) WHERE chat_id = ? AND tg_id = ? AND points >= CAST(? AS INTEGER)`, v, spent ? v : "0", chatId, uid, v);
   const ok = !!(r && r.meta && r.meta.changes > 0);
   if (ok && why) await xrLog(env, chatId, "spend", uid, 0, n, why);
   return ok;
 }
 const xrReply = (env, msg, t, kb) => send(env, msg.chat.id, t, kb || null, { reply_to_message_id: msg.message_id }).catch(() => {});
 const xrGroupOnly = () => false;  // كل الأوامر بقت شغالة في الخاص والجروب
-const nf = (v) => { const n = Math.round(Number(v) || 0); return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); };
+const MAXB = 9223372036854775807n;   // أقصى عدد صحيح يقدر D1/SQLite يخزنه بالظبط
+const toB = (v) => {
+  if (typeof v === "bigint") return v;
+  const s = String(v ?? 0).trim();
+  if (/^-?\d+$/.test(s)) return BigInt(s);
+  const n = Number(v);
+  return BigInt(Number.isFinite(n) ? Math.trunc(n) : 0);
+};
+const rdiv = (a, b) => {                       // قسمة صحيحة بتقريب نص لفوق (round half up)
+  const neg = a < 0n; const x = neg ? -a : a;
+  const q = x / b, r = x % b;
+  const o = (r * 2n >= b) ? q + 1n : q;
+  return neg ? -o : o;
+};
+const clampB = (b) => (b > MAXB ? MAXB : (b < -MAXB ? -MAXB : b));
+const nf = (v) => {
+  let s = typeof v === "bigint" ? v.toString() : String(v ?? 0).trim();
+  if (!/^-?\d+$/.test(s)) s = String(Math.round(Number(v) || 0));
+  return s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+};
 const xrNum = (s) => { const m = A2E(s).match(/\d+/); return m ? parseInt(m[0], 10) : 0; };
+const xrBig = (s) => { const m = A2E(s).match(/\d+/); return m ? BigInt(m[0]) : 0n; };
 const xrLog = (env, chatId, kind, a, b, n, note) => run(env, `INSERT INTO econ_log (chat_id, kind, a, b, n, note, ts) VALUES (?, ?, ?, ?, ?, ?, ?)`, chatId, kind, a, b, n, note || null, Date.now());
 
 /* ---------- ألعاب الكلمات: أول واحد يكتب الإجابة ---------- */
@@ -4282,25 +4308,25 @@ async function cmdTransfer(env, msg, args, gift) {
   if (msg.reply_to_message && msg.reply_to_message.from && msg.reply_to_message.from.id === msg.from.id)
     return xrReply(env, msg, gift ? `مينفعش تهدي نفسك 🙂` : `مينفعش تحوّل لنفسك 🙂`);
   const tgt = await duelTarget(env, msg);
-  const n = xrNum(args);
-  if (!tgt || tgt.unknown || !n) return xrReply(env, msg, `رد على رسالة العضو واكتب المبلغ.\nمثال: <code>/${gift ? "هدية" : "حول"} 50</code>`);
+  const nB = clampB(xrBig(args));
+  if (!tgt || tgt.unknown || nB <= 0n) return xrReply(env, msg, `رد على رسالة العضو واكتب المبلغ.\nمثال: <code>/${gift ? "هدية" : "حول"} 50</code>`);
   if (gift) {
-    const GIFT_MIN = 10;
-    if (n < GIFT_MIN) return xrReply(env, msg, `أقل هدية <b>${GIFT_MIN}</b> نقطة.`);
+    const GIFT_MIN = 10n;
+    if (nB < GIFT_MIN) return xrReply(env, msg, `أقل هدية <b>${GIFT_MIN}</b> نقطة.`);
     const me = await walletOf(env, msg.chat.id, msg.from.id);
-    if ((me.points || 0) < n) return xrReply(env, msg, `رصيدك <b>${me.points || 0}</b> نقطة — مش كفاية لهدية <b>${n}</b>.`);
+    if (toB(me.points) < nB) return xrReply(env, msg, `رصيدك <b>${nf(me.points)}</b> نقطة — مش كفاية لهدية <b>${nf(nB)}</b>.`);
     const tb = await bankOf(env, msg.chat.id, tgt.id);
     if (!tb) return xrReply(env, msg, `<b>${esc(tgt.name)}</b> معندوش حساب بنك — قوله يفتح حساب الأول (يكتب «بنك»).`);
   }
-  if (n < 10) return xrReply(env, msg, `أقل مبلغ 10 نقاط.`);
-  const tax = gift ? 0 : Math.max(1, Math.floor(n * TRANSFER_TAX));
-  if (!(await debit(env, msg.chat.id, msg.from.id, n, false))) return xrReply(env, msg, `رصيدك مش كفاية.`);
-  await addPoints(env, msg.chat.id, tgt.id, n - tax);
-  await xrLog(env, msg.chat.id, gift ? "gift" : "transfer", msg.from.id, tgt.id, n, "tax " + tax);
+  if (nB < 10n) return xrReply(env, msg, `أقل مبلغ 10 نقاط.`);
+  const taxB = gift ? 0n : (rdiv(nB * BigInt(Math.round(TRANSFER_TAX * 1000)), 100000n) > 1n ? rdiv(nB * BigInt(Math.round(TRANSFER_TAX * 1000)), 100000n) : 1n);
+  if (!(await debit(env, msg.chat.id, msg.from.id, nB, false))) return xrReply(env, msg, `رصيدك مش كفاية.`);
+  await addPoints(env, msg.chat.id, tgt.id, nB - taxB);
+  await xrLog(env, msg.chat.id, gift ? "gift" : "transfer", msg.from.id, tgt.id, Number(clampB(nB)), "tax " + taxB.toString());
   const w = await walletOf(env, msg.chat.id, msg.from.id);
   return xrReply(env, msg, gift
-    ? `🎁 <b>${esc(msg.from.first_name)}</b> بعت هدية <b>${nf(n)}</b> نقطة لـ <b>${esc(tgt.name)}</b> 💝\nرصيدك: <b>${nf(w.points)}</b>`
-    : `💸 اتحوّل <b>${nf(n - tax)}</b> نقطة لـ <b>${esc(tgt.name)}</b> (ضريبة ${tax}).\nرصيدك: <b>${nf(w.points)}</b>`);
+    ? `🎁 <b>${esc(msg.from.first_name)}</b> بعت هدية <b>${nf(nB)}</b> نقطة لـ <b>${esc(tgt.name)}</b> 💝\nرصيدك: <b>${nf(w.points)}</b>`
+    : `💸 اتحوّل <b>${nf(nB - taxB)}</b> نقطة لـ <b>${esc(tgt.name)}</b> (ضريبة ${nf(taxB)}).\nرصيدك: <b>${nf(w.points)}</b>`);
 }
 const cmdGift = (env, msg, args) => cmdTransfer(env, msg, args, true);
 async function cmdAdjust(env, msg, args, sign) {
@@ -5576,8 +5602,8 @@ async function cmdRoast(env, msg) {
 
 /* ---- لوحة نتايج حيّة ---- */
 async function lbText(env, chatId) {
-  const rows = await qa(env, `SELECT p.tg_id, p.points, u.first_name FROM points p LEFT JOIN users u ON u.tg_id = p.tg_id WHERE p.chat_id = ? AND p.points > 0 ORDER BY p.points DESC LIMIT 10`, chatId);
-  return [`🏆 <b>لوحة النتايج</b>`, LINE, ...(rows.length ? rows.map((r, i) => `${MEDALS[i] || (i + 1) + "."} ${esc(r.first_name || "عضو")} · <b>${r.points}</b> · ${levelOf(r.points)}`) : [`لسه محدش معاه نقاط.`]), LINE, `<i>بتتحدّث لوحدها كل ٥ دقايق.</i>`].join("\n");
+  const rows = await qa(env, `SELECT p.tg_id, CAST(p.points AS TEXT) AS points, u.first_name FROM points p LEFT JOIN users u ON u.tg_id = p.tg_id WHERE p.chat_id = ? AND p.points > 0 ORDER BY p.points DESC LIMIT 10`, chatId);
+  return [`🏆 <b>لوحة النتايج</b>`, LINE, ...(rows.length ? rows.map((r, i) => `${MEDALS[i] || (i + 1) + "."} ${esc(r.first_name || "عضو")} · <b>${nf(r.points)}</b> · ${levelOf(r.points)}`) : [`لسه محدش معاه نقاط.`]), LINE, `<i>بتتحدّث لوحدها كل ٥ دقايق.</i>`].join("\n");
 }
 async function cmdLive(env, msg) {
   await xInit(env); if (xrGroupOnly(env, msg)) return;
@@ -8000,9 +8026,12 @@ async function cmdListen(env, msg, args) {
 /* ================= النقاط والترتيب والمتجر ================= */
 
 async function addPoints(env, chatId, tgId, n) {
-  if (!chatId || !tgId || !n) return;
+  if (!chatId || !tgId) return;
+  const v = clampB(toB(n));
+  if (v === 0n) return;
   await run(env, `INSERT INTO points (chat_id, tg_id, points, spent, last_earn, last_daily) VALUES (?, ?, ?, 0, ?, 0)
-    ON CONFLICT(chat_id, tg_id) DO UPDATE SET points = points + excluded.points`, chatId, tgId, n, Date.now());
+    ON CONFLICT(chat_id, tg_id) DO UPDATE SET points = MIN(CAST(? AS INTEGER), points + excluded.points)`,
+    chatId, tgId, v.toString(), Date.now(), MAXB.toString());
 }
 async function earnMessage(env, chatId, tgId) {
   const now = Date.now();
@@ -8011,8 +8040,11 @@ async function earnMessage(env, chatId, tgId) {
     WHERE points.last_earn < ?`, chatId, tgId, now, now - 60000);
 }
 async function walletOf(env, chatId, tgId) {
-  return (await q1(env, `SELECT points, spent, last_daily FROM points WHERE chat_id = ? AND tg_id = ?`, chatId, tgId)) ||
-    { points: 0, spent: 0, last_daily: 0 };
+  const r = await q1(env, `SELECT CAST(points AS TEXT) AS points, CAST(spent AS TEXT) AS spent, last_daily FROM points WHERE chat_id = ? AND tg_id = ?`, chatId, tgId);
+  const row = r || { points: "0", spent: "0", last_daily: 0 };
+  row.pointsB = toB(row.points);
+  row.spentB = toB(row.spent);
+  return row;
 }
 async function placeInGroup(env, chatId, tgId) {
   const r = await q1(env, `SELECT COUNT(*) + 1 AS p FROM points
@@ -8048,7 +8080,7 @@ async function cmdDaily(env, msg) {
   const sk = await streakBump(env, chatId, msg.from.id).catch(() => ({ n: 1, bonus: 0 }));
   if (chatId) await achCheck(env, chatId, msg.from.id, msg.from.first_name).catch(() => {});
   const after = await walletOf(env, chatId, msg.from.id);
-  return send(env, msg.chat.id, `🎁 +50 نقطة${sk.bonus ? " + " + sk.bonus + " مكافأة سلسلة" : ""}. 🔥 سلسلتك ${sk.n} يوم. معاك دلوقتي <b>${after.points || 0}</b>.`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
+  return send(env, msg.chat.id, `🎁 +50 نقطة${sk.bonus ? " + " + sk.bonus + " مكافأة سلسلة" : ""}. 🔥 سلسلتك ${sk.n} يوم. معاك دلوقتي <b>${nf(after.points || 0)}</b>.`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
 }
 
 async function badgeOf(env, chatId, uid) {
@@ -8129,10 +8161,10 @@ async function cbTop(env, cb, chatId, msgId, parts) {
     return edit(env, chatId, msgId, [`<b>أكثر الناس دعوة</b> 🤝`, LINE, body].join("\n"), topKeyboard(false));
   }
   if (what === "here") {
-    const rows = await qa(env, `SELECT p.tg_id, p.points, u.first_name FROM points p
+    const rows = await qa(env, `SELECT p.tg_id, CAST(p.points AS TEXT) AS points, u.first_name FROM points p
       LEFT JOIN users u ON u.tg_id = p.tg_id WHERE p.chat_id = ? ORDER BY p.points DESC LIMIT 10`, chatId);
     if (!rows.length) return edit(env, chatId, msgId, `مفيش نقاط في الجروب ده لسه 🤷`, topKeyboard(true));
-    const body = rows.map((r, i) => `${lineRank(i)} ${esc(r.first_name || "عضو")} — <b>${r.points}</b>`).join("\n");
+    const body = rows.map((r, i) => `${lineRank(i)} ${esc(r.first_name || "عضو")} — <b>${nf(r.points)}</b>`).join("\n");
     return edit(env, chatId, msgId, [`<b>ترتيب الجروب</b> 📍`, LINE, body].join("\n"), topKeyboard(true));
   }
   return edit(env, chatId, msgId, `اختار من الأزرار.`, topKeyboard(true));
