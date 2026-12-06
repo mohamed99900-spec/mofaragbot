@@ -1168,32 +1168,11 @@ async function aiCool(env, tgId) {
 }
 
 async function cmdAi(env, msg, args) {
-  const q = (args || "").trim().slice(0, 1500);
-  const isGroup = msg.chat.type !== "private";
-  if (!q) {
-    return send(env, msg.chat.id, await aiPanelText(env, msg.chat.id, msg.from.id, isGroup), aiPanelKb(isGroup));
-  }
-  const quota = await aiQuotaCheck(env, msg.chat.id, msg.from.id);
-  if (!quota.ok) {
-    return send(env, msg.chat.id, `وصلت لحدك اليومي (${AI_DAILY_FREE}) 🙏`,
-      null, { reply_to_message_id: msg.message_id }).catch(() => {});
-  }
-  if (await aiCool(env, msg.from.id)) {
-    return send(env, msg.chat.id, "استنى ثانية 👌", null, { reply_to_message_id: msg.message_id }).catch(() => {});
-  }
-  await api(env, "sendChatAction", { chat_id: msg.chat.id, action: "typing" }).catch(() => {});
-  const system = await aiSystemFor(env, msg.chat.id, msg.from.id);
-  const history = await aiHistoryGet(env, msg.chat.id, msg.from.id);
-  const res = await aiComplete(env, { system, messages: [...history, { role: "user", content: q }] });
-  if (!res) {
-    return send(env, msg.chat.id, `مش قادر أرد دلوقتي 🙏 جرّب تاني بعد لحظة.`, null,
-      { reply_to_message_id: msg.message_id }).catch(() => {});
-  }
-  await aiQuotaUse(env, msg.from.id);
-  await aiHistoryAdd(env, msg.chat.id, msg.from.id, "user", q);
-  await aiHistoryAdd(env, msg.chat.id, msg.from.id, "assistant", res.text);
-  return send(env, msg.chat.id, esc(res.text).slice(0, 3800), null,
-    { reply_to_message_id: msg.message_id }).catch(() => {});
+  return send(env, msg.chat.id, [
+    `<b>الذكاء متوقف</b> 🤖`, LINE,
+    `البوت شغال بأوامر وقواعد ثابتة، مفيش موديل ذكاء.`,
+    `اكتب <code>اوامر</code> تشوف كل الأوامر، أو <code>العاب</code> للألعاب.`,
+  ].join("\n"), null, { reply_to_message_id: msg.message_id }).catch(() => {});
 }
 
 
@@ -1263,6 +1242,7 @@ function aiGeminiParts(messages, system) {
 }
 
 async function aiComplete(env, opts) {
+  throw new Error("ai-disabled");
   const messages = (opts.messages || []).filter((m) => m && m.content);
   const system = opts.system || PERSONA;
   const last = messages.length ? messages[messages.length - 1].content : "";
@@ -3080,8 +3060,31 @@ async function investRun(env, chatId, tgId, amount) {
     ].join("\n"),
   };
 }
+async function bankPrivate(env, chatId, tgId) {
+  await bankInit(env);
+  const rows = await qa(env, `SELECT chat_id, bank, last_inv, last_steal FROM bank WHERE tg_id = ? ORDER BY opened_at DESC LIMIT 6`, tgId).catch(() => []);
+  if (!rows.length) {
+    return { text: [`<b>مفيش حساب لسه</b> 🏦`, LINE, `اختار بنك تفتح فيه حسابك:`, ``, `<i>هدية الافتتاح: +${BANK_START} نقطة مرة واحدة.</i>`].join("\n"), kb: bankKb() };
+  }
+  const lines = [`<b>حساباتك البنكية</b> 🏦`, LINE];
+  for (const r of rows) {
+    const g = r.chat_id === chatId ? null : await q1(env, `SELECT title FROM groups WHERE chat_id = ?`, r.chat_id).catch(() => null);
+    const w = await walletOf(env, r.chat_id, tgId);
+    const now = Date.now();
+    const invLeft = Math.max(0, Math.ceil((INV_CD_MS - (now - (r.last_inv || 0))) / 1000));
+    const stlLeft = Math.max(0, Math.ceil((STEAL_CD_MS - (now - (r.last_steal || 0))) / 1000));
+    lines.push(``, `<b>${esc(r.bank)}</b> — ${r.chat_id === chatId ? "الحساب الشخصي" : esc((g && g.title) || "جروب " + r.chat_id)}`);
+    lines.push(`الرصيد: <b>${w.points || 0}</b>`);
+    lines.push(`استثمار: ${invLeft ? invLeft + " ثانية" : "متاح ✅"} · سرقة: ${stlLeft ? stlLeft + " ثانية" : "متاحة ✅"}`);
+  }
+  lines.push(``, `<i>اللعب والاستثمار والسرقة جوه الجروب — وهنا بتشوف حساباتك كلها.</i>`);
+  return { text: lines.join("\n"), kb: [[{ text: "🔄 تحديث", callback_data: "p:bnk:me" }]] };
+}
 async function cmdBank(env, msg) {
-  if (xrGroupOnly(env, msg)) return;
+  if (msg.chat.type === "private") {
+    const p = await bankPrivate(env, msg.chat.id, msg.from.id);
+    return xrReply(env, msg, p.text, p.kb);
+  }
   const p = await bankPanel(env, msg.chat.id, msg.from.id);
   return xrReply(env, msg, p.text, p.kb);
 }
@@ -3129,18 +3132,20 @@ async function cmdSteal(env, msg) {
 }
 async function cbBank(env, cb, chatId, msgId, tgId, parts) {
   const act = parts[1];
+  const priv = cb.message.chat.type === "private";
+  const panel = async () => (priv ? await bankPrivate(env, chatId, tgId) : await bankPanel(env, chatId, tgId));
   if (act === "x") { await answerCb(env, cb.id, "تمام"); return edit(env, chatId, msgId, `اتلغى 👌`, []).catch(() => {}); }
-  if (act === "me") { const p = await bankPanel(env, chatId, tgId); await answerCb(env, cb.id); return edit(env, chatId, msgId, p.text, p.kb).catch(() => {}); }
+  if (act === "me") { const p = await panel(); await answerCb(env, cb.id); return edit(env, chatId, msgId, p.text, p.kb).catch(() => {}); }
   if (act === "inv") {
     const r = await investRun(env, chatId, tgId, 0);
-    if (r.need) { const p = await bankPanel(env, chatId, tgId); await answerCb(env, cb.id, "افتح حساب الأول"); return edit(env, chatId, msgId, p.text, p.kb).catch(() => {}); }
+    if (r.need) { const p = await panel(); await answerCb(env, cb.id, "افتح حساب الأول"); return edit(env, chatId, msgId, p.text, p.kb).catch(() => {}); }
     await answerCb(env, cb.id, "خلصت 📈");
     return edit(env, chatId, msgId, r.text, [[{ text: "📈 استثمر تاني", callback_data: "p:bnk:inv" }, { text: "🏦 حسابي", callback_data: "p:bnk:me" }]]).catch(() => {});
   }
   if (act === "mg") {
     const kind = MG[parts[2]] ? parts[2] : "work";
     const r = await mgRun(env, chatId, tgId, kind);
-    if (r.need) { const p = await bankPanel(env, chatId, tgId); await answerCb(env, cb.id, "افتح حساب الأول"); return edit(env, chatId, msgId, p.text, p.kb).catch(() => {}); }
+    if (r.need) { const p = await panel(); await answerCb(env, cb.id, "افتح حساب الأول"); return edit(env, chatId, msgId, p.text, p.kb).catch(() => {}); }
     await answerCb(env, cb.id);
     return edit(env, chatId, msgId, r.text, r.kb || []).catch(() => {});
   }
@@ -3223,20 +3228,20 @@ const cmdTreasure = (env, msg) => mgPlay(env, msg, "treasure");
 /* ---------- قايمة الألعاب ---------- */
 const GAME_MENU = [
   ["شغل", "💼 شغل", "يومية شغل +20 لـ 60 كل 10 دقايق"],
-  ["حظ", "🍀 حظ", "حط مبلغ: تكسب يتضاعف، تخسر يروح نصه — كل 10 دقايق"],
+  ["حظ", "🍀 حظ", "حط مبلغ: تكسب يتضاعف، تخسر يروح نصه"],
   ["كنز", "🗝 كنز", "صندوق كنز 0 لـ 200 كل 20 دقيقة"],
   ["استثمار", "📈 استثمار", "حط مبلغ واكسب أو اخسر كل 5 دقايق"],
-  ["سرقه", "🕵️ سرقه", "بالرد على عضو، مرة كل ربع ساعة"],
+  ["سرقه", "🕵️ سرقه", "بالرد على عضو، مبلغ عشوائي، كل ربع ساعة"],
   ["بنك", "🏦 بنك", "حسابك ورصيدك والكولداونات"],
   ["تريفيا", "🎯 تريفيا", "أسئلة باختيارات"],
   ["اكس", "❌ اكس", "إكس أو — جروب أو مع الكمبيوتر"],
   ["حجر", "✊ حجر", "حجر ورقة مقص"],
-  ["نرد", "🎲 نرد", "النرد"],
+  ["نرد", "🎲 نرد", "رمية نرد"],
   ["خمن", "🔢 خمن", "خمّن الرقم من 1 لـ 100"],
   ["عجلة", "🎡 عجلة", "عجلة الحظ"],
   ["ذاكرة", "🧠 ذاكرة", "لعبة الذاكرة"],
-  ["عد_الايموجي", "🔍 عد_الايموجي", "عدّ الإيموجي صح"],
-  ["تحدي", "⚔️ تحدي", "تحدي عضو: شطرنج / اربعة / سفن"],
+  ["عد_الايموجي", "🔍 عدّ", "عدّ الإيموجي صح"],
+  ["تحدي", "⚔️ تحدي", "تحدي عضو في شطرنج أو اربعة أو سفن"],
   ["بعثرة", "🔤 بعثرة", "رتّب الحروف"],
   ["اعلام", "🏳 اعلام", "اعرف العلم"],
   ["عواصم", "🌍 عواصم", "اعرف العاصمة"],
@@ -3249,11 +3254,11 @@ const GAME_MENU = [
   ["عملة", "🪙 عملة", "شمال ولا يمين"],
   ["صراحة", "💬 صراحة", "صراحة أو تحدي"],
   ["تفضل", "🤔 تفضل", "تفضّل إيه؟"],
-  ["عمري_ما", "🙅 عمري_ما", "عمري ما عملت إيه؟"],
+  ["عمري_ما", "🙅 عمري", "عمري ما عملت إيه؟"],
   ["صندوق", "📦 صندوق", "صندوق الجوايز"],
   ["يانصيب", "🎟 يانصيب", "سحب اليانصيب"],
-  ["سلسلة_كلمات", "🔗 سلسلة_كلمات", "سلسلة كلمات الجروب"],
-  ["قصة_جروب", "📖 قصة_جروب", "قصة من الجروب"],
+  ["سلسلة_كلمات", "🔗 سلسلة", "سلسلة كلمات الجروب"],
+  ["قصة_جروب", "📖 قصة", "قصة من الجروب"],
 ];
 async function cmdGames(env, msg) {
   const money = GAME_MENU.slice(0, 6), pts = GAME_MENU.slice(6);
@@ -3265,15 +3270,21 @@ async function cmdGames(env, msg) {
     `<b>ألعاب النقاط</b> ⭐`,
     ...pts.map((g) => `• <code>${g[0]}</code> — ${g[2]}`),
     ``,
-    `<i>اكتب اسم اللعبة في الجروب، أو دوس الزرار اللي تحبها.</i>`,
+    `<i>اكتب اسم اللعبة في الجروب أو الخاص، أو دوس الزرار.</i>`,
   ];
-  const kb2 = [];
-  for (let i = 0; i < GAME_MENU.length; i += 2) {
-    kb2.push(GAME_MENU.slice(i, i + 2).map((g, j) => ({ text: g[1], callback_data: `p:gm:${i + j}` })));
-  }
-  return send(env, msg.chat.id, lines.join("\n"), kb2, { reply_to_message_id: msg.message_id }).catch(() => {});
+  const rows = (list, off) => {
+    const out = [];
+    for (let i = 0; i < list.length; i += 4) {
+      out.push(list.slice(i, i + 4).map((g, j) => ({ text: g[1], callback_data: `p:gm:${off + i + j}` })));
+    }
+    return out;
+  };
+  const kb = [[{ text: "💰 ألعاب الفلوس", callback_data: "p:gm:x" }], ...rows(money, 0),
+    [{ text: "⭐ ألعاب النقاط", callback_data: "p:gm:x" }], ...rows(pts, 6)];
+  return send(env, msg.chat.id, lines.join("\n"), kb, { reply_to_message_id: msg.message_id }).catch(() => {});
 }
 async function cbGames(env, cb, chatId, msgId, tgId, parts) {
+  if (parts[1] === "x") return answerCb(env, cb.id);
   const g = GAME_MENU[Number(parts[1])];
   if (!g) return answerCb(env, cb.id);
   await answerCb(env, cb.id, g[1]);
@@ -3313,8 +3324,11 @@ async function cmdBotCall(env, msg, rest) {
       `اكتب «العاب» تشوف الألعاب، أو «فلوسي» رصيدك، أو اسألني أي حاجة.`,
     ].join("\n"), null, { reply_to_message_id: msg.message_id }).catch(() => {});
   }
+  const CALL_OK = new Set([...GAME_MENU.map((g) => g[0]), "العاب", "ألعاب", "الالعاب", "فلوسي", "فلوسى", "بنك", "البنك",
+    "حسابي", "حساب", "هديتي", "هديه", "هدية", "استثمار", "استثمر", "سرقه", "سرقة", "شغل", "اشتغل", "حظ", "حظي", "كنز",
+    "اوامر", "الأوامر", "الاوامر", "مساعدة", "help", "قفل", "فتح", "قفل الجروب", "فتح الجروب"]);
   const pc = plainCommand(rest);
-  if (pc && COMMANDS[pc.name]) {
+  if (pc && COMMANDS[pc.name] && CALL_OK.has(pc.name)) {
     const synth = Object.assign({}, msg, { text: "/" + pc.name + (pc.args ? " " + pc.args : "") });
     return COMMANDS[pc.name](env, synth, pc.args || "");
   }
@@ -3326,7 +3340,12 @@ async function cmdBotCall(env, msg, rest) {
   const nm = normAr(rest);
   if (/^(العاب|الالعاب|games)$/.test(nm)) return cmdGames(env, msg);
   if (/^(فلوسي|فلوسى|رصيدي|نقاطي)$/.test(nm)) return cmdWallet(env, msg, "");
-  return cmdAi(env, msg, rest);
+  if (/^(ازيك|ازيك يا بوت|اخبارك|عامل ايه|هاي|هلا|السلام عليكم|صباح الخير|مساء الخير|تمام|شكرا)$/.test(nm))
+    return send(env, chatId, `أهلاً 👋 اكتب <code>العاب</code> أو <code>اوامر</code> وأنا أنفذ.`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
+  return send(env, chatId, [
+    `<b>مش فاهم</b> 🙂`, LINE,
+    `اكتب <code>العاب</code> للألعاب، أو <code>اوامر</code> لكل الأوامر.`,
+  ].join("\n"), null, { reply_to_message_id: msg.message_id }).catch(() => {});
 }
 
 
@@ -4059,7 +4078,7 @@ async function debit(env, chatId, uid, n, spent, why) {
   return ok;
 }
 const xrReply = (env, msg, t, kb) => send(env, msg.chat.id, t, kb || null, { reply_to_message_id: msg.message_id }).catch(() => {});
-const xrGroupOnly = (env, msg) => (msg.chat.type === "private" ? (xrReply(env, msg, "الأمر ده بيشتغل جوه الجروب."), true) : false);
+const xrGroupOnly = () => false;  // كل الأوامر بقت شغالة في الخاص والجروب
 const xrNum = (s) => { const m = A2E(s).match(/\d+/); return m ? parseInt(m[0], 10) : 0; };
 const xrLog = (env, chatId, kind, a, b, n, note) => run(env, `INSERT INTO econ_log (chat_id, kind, a, b, n, note, ts) VALUES (?, ?, ?, ?, ?, ?, ?)`, chatId, kind, a, b, n, note || null, Date.now());
 
@@ -6198,6 +6217,7 @@ const COMMANDS = {
   trigger: cmdTrigger, triggers: cmdTriggers, deltrigger: cmdDelTrigger,
   ai: cmdAi,
   trivia: cmdTrivia, dice: cmdDice, rps: cmdRps, xo: cmdXo, guess: cmdGuess, end: cmdEnd,
+  duel: cmdDuel, duels: cmdDuels, forfeit: cmdForfeit,
   quran: cmdQuran, ayah: cmdAyah, qsearch: cmdQSearch, adhkar: cmdAdhkar, tasbih: cmdTasbih,
   file: cmdFile, files: cmdFiles,
   lock: cmdLocks, locks: cmdLocks, badwords: cmdBadWords, captcha: cmdLocks, antinuke: cmdLocks,
@@ -6248,7 +6268,7 @@ COMMANDS["عمري_ما"] = cmdNever;
 COMMANDS["استفتاء"] = cmdPoll;
 COMMANDS["حول"] = cmdTransfer;
 COMMANDS["هدية"] = cmdGift; COMMANDS["هديتي"] = cmdGift; COMMANDS["هديه"] = cmdGift;
-COMMANDS["بنك"] = cmdBank; COMMANDS["البنك"] = cmdBank;
+COMMANDS["بنك"] = cmdBank; COMMANDS["البنك"] = cmdBank; COMMANDS["حسابي"] = cmdBank; COMMANDS["حساب"] = cmdBank;
 COMMANDS["استثمار"] = cmdInvest; COMMANDS["استثمر"] = cmdInvest;
 COMMANDS["سرقه"] = cmdSteal; COMMANDS["سرقة"] = cmdSteal; COMMANDS["اسرق"] = cmdSteal;
 COMMANDS["شغل"] = cmdWork; COMMANDS["اشتغل"] = cmdWork;
@@ -6397,7 +6417,7 @@ async function handlePrivate(env, msg) {
     const cap = String(msg.caption || msg.text || "").trim();
     if (/^\/نص|^\/ocr/.test(cap)) return cmdOcr(env, msg, "");
     if (/^\/اشرح|^\/حل/.test(cap)) return cmdExplain(env, msg, "");
-    return visionAnswer(env, msg, photoOf(msg), cap ? `جاوب على السؤال اللي في التعليق عن الصورة: ${cap}` : "اشرح اللي في الصورة بالتفصيل وبالعامية المصرية.");
+    return send(env, msg.chat.id, `الذكاء متوقف — مش بقرا صور دلوقتي 🙏\nاكتب <code>اوامر</code> تشوف الأوامر.`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
   }
   if (docOf(msg) && await handleDoc(env, msg)) return;
   const pc = plainCommand(text);
@@ -6432,7 +6452,7 @@ async function handlePrivate(env, msg) {
       return COMMANDS[cmd.name](env, msg, cmd.args);
     }
     const PLAY = ["trivia","dice","rps","xo","guess","end","quran","ayah","qsearch","adhkar","tasbih","file","files",
-      "ذاكرة","عجلة","عد_الايموجي","فلوسي","فلوسى","بنك","البنك","استثمار","استثمر","سرقه","سرقة","اسرق","شغل","اشتغل","حظي","حظ","كنز","هديتي","العاب","ألعاب",
+      "ذاكرة","عجلة","عد_الايموجي","فلوسي","فلوسى","بنك","البنك","استثمار","استثمر","سرقه","سرقة","اسرق","شغل","اشتغل","حظي","حظ","كنز","هديتي","العاب","ألعاب","حسابي","حساب","تريفيا","اكس","حجر","نرد","خمن","عجلة","ذاكرة","عد_الايموجي","تحدي","بعثرة","اعلام","عواصم","حسبة","سباق","ماكينة","سلة","سهام","كورة","عملة","صراحة","تفضل","عمري_ما","صندوق","يانصيب","سلسلة_كلمات","قصة_جروب",
       "تخيل","نص","حل","اشرح","wallet","top","shop","rank","ranks","بحث","search","تصدير","export","فاتني",
       "ماذا_فاتني","إعدادات_الذكاء","الخصوصية","privacy","يومي","daily",
       "استمع","سمع","تلاوة","قراء",
@@ -6451,8 +6471,10 @@ async function handlePrivate(env, msg) {
   if (await gameInput(env, msg).catch(() => false)) return;
   const plain = (msg.text || "").trim();
   if (plain.length >= 2 && !plain.startsWith("/")) {
-    if (await nlRoute(env, msg, plain).catch(() => false)) return;
-    return cmdAi(env, msg, plain);
+    return send(env, msg.chat.id, [
+      `<b>مش فاهم</b> 🙂`, LINE,
+      `اكتب <code>اوامر</code> تشوف كل الأوامر، أو <code>العاب</code> للألعاب.`,
+    ].join("\n"), null, { reply_to_message_id: msg.message_id }).catch(() => {});
   }
   return send(env, msg.chat.id, privateHome(env, msg.from.first_name), privateMenu(env, msg.from.id));
 }
@@ -8514,6 +8536,14 @@ function groupTimerPhrase(text) {
   else {
     m = s.match(new RegExp("^" + GT_GRP + " (\\S+)(?: |$)(.*)$"));
     if (m) { verb = m[1]; rest = (m[2] || "").trim(); }
+  }
+  if (!verb) {
+    // الفعل لوحده: «اقفلوا» / «افتح» / «اقفلوا 30 دقيقة»
+    const bare = s.match(/^(\S+)(?: (.*))?$/);
+    if (bare && (GT_OPEN.includes(bare[1]) || GT_CLOSE.includes(bare[1]))) {
+      verb = bare[1];
+      rest = (bare[2] || "").trim();
+    }
   }
   if (!verb) return null;
   const isOpen = GT_OPEN.includes(verb), isClose = GT_CLOSE.includes(verb);
