@@ -4502,6 +4502,38 @@ async function cmdTour(env, msg, args) {
   const r = await send(env, msg.chat.id, trRegText(t), trRegKb(t)).catch(() => null);
   await run(env, `INSERT INTO tours (id, chat_id, msg_id, kind, size, players, matches, round, status, creator, ver, created_at) VALUES (?, ?, ?, ?, ?, '[]', '[]', 0, 'reg', ?, 0, ?)`, id, msg.chat.id, r && r.message_id || null, kind, size, msg.from.id, Date.now());
 }
+const TR_KINDS = ["xo", "rps", "dice", "trv", "c4", "ship", "chess"];
+// بطولة من الأزرار: اختار اللعبة، وبعدها عدد اللاعبين
+async function cbTourPick(env, cb, chatId, msgId, tgId, parts) {
+  const act = parts[1];
+  if (act === "x") { await answerCb(env, cb.id); return edit(env, chatId, msgId, "اتلغى 👌", []).catch(() => {}); }
+  if (!(await isStaff(env, chatId, tgId))) return answerCb(env, cb.id, "البطولة للأدمنز بس");
+  if (act === "m") {
+    const kb = [];
+    for (let i = 0; i < TR_KINDS.length; i += 2)
+      kb.push(TR_KINDS.slice(i, i + 2).map((k) => ({ text: `${DUEL_KINDS[k].icon} ${DUEL_KINDS[k].label}`, callback_data: `p:tr:g:${k}` })));
+    kb.push([{ text: "❌ إلغاء", callback_data: "p:tr:x" }]);
+    await answerCb(env, cb.id);
+    return edit(env, chatId, msgId, `🏆 <b>بطولة</b>\n${LINE}\nاختار لعبة البطولة:`, kb).catch(() => {});
+  }
+  if (act === "g") {
+    const kind = parts[2];
+    if (!DUEL_KINDS[kind]) return answerCb(env, cb.id);
+    await answerCb(env, cb.id);
+    return edit(env, chatId, msgId, `🏆 <b>بطولة ${DUEL_KINDS[kind].label}</b> ${DUEL_KINDS[kind].icon}\n${LINE}\nكام لاعب؟`,
+      [[{ text: "👥 ٤ لاعبين", callback_data: `p:tr:n:${kind}:4` }, { text: "👥 ٨ لاعبين", callback_data: `p:tr:n:${kind}:8` }],
+       [{ text: "❌ إلغاء", callback_data: "p:tr:x" }]]).catch(() => {});
+  }
+  if (act === "n") {
+    const kind = parts[2], size = Number(parts[3]) === 8 ? 8 : 4;
+    if (!DUEL_KINDS[kind]) return answerCb(env, cb.id);
+    await answerCb(env, cb.id, "تمام 🏆");
+    await edit(env, chatId, msgId, `🏆 <b>بطولة ${DUEL_KINDS[kind].label}</b> — اتفتحت فوق، سجّل نفسك 👆`, []).catch(() => {});
+    const msg = { message_id: msgId, from: cb.from, chat: cb.message.chat, date: Math.floor(Date.now() / 1000), text: `/بطولة ${kind} ${size}` };
+    return cmdTour(env, msg, `${kind} ${size}`);
+  }
+  return answerCb(env, cb.id);
+}
 function trBracket(t) {
   const nm = (id) => { const p = t.players.find((x) => x.id === id); return p ? esc(p.n) : "—"; };
   return t.matches.map((m) => `${m.w ? "✅" : "⚔️"} ${nm(m.a)} ${m.b ? "ضد " + nm(m.b) : "(بدون خصم)"}${m.w ? " ← <b>" + nm(m.w) + "</b>" : ""}`).join("\n");
@@ -4533,7 +4565,8 @@ async function trFinishIf(env, t) {
     await addPoints(env, t.chat_id, champ, t.size * 25);
     if (runner) await addPoints(env, t.chat_id, runner, t.size * 10);
     const nm = (id) => { const p = t.players.find((x) => x.id === id); return p ? esc(p.n) : "—"; };
-    await send(env, t.chat_id, `🏆 <b>بطولة ${DUEL_KINDS[t.kind].label} خلصت</b>\n${LINE}\n🥇 البطل: <a href="tg://user?id=${champ}">${nm(champ)}</a> +${t.size * 25} نقطة${runner ? `\n🥈 الوصيف: ${nm(runner)} +${t.size * 10} نقطة` : ""}`).catch(() => {});
+    await send(env, t.chat_id, `🏆 <b>بطولة ${DUEL_KINDS[t.kind].label} خلصت</b>\n${LINE}\n🥇 البطل: <a href="tg://user?id=${champ}">${nm(champ)}</a> +${t.size * 25} نقطة${runner ? `\n🥈 الوصيف: ${nm(runner)} +${t.size * 10} نقطة` : ""}`,
+      [[{ text: "🏆 بطولة تانية", callback_data: "p:tr:m" }]]).catch(() => {});
     await achCheck(env, t.chat_id, champ, null, "champ").catch(() => {});
     return true;
   }
@@ -4979,6 +5012,7 @@ async function cbPlay(env, cb, chatId, msgId, tgId, data) {
     await answerCb(env, cb.id, "اتقفلت");
     return edit(env, chatId, msgId, `خلصنا اللعبة ✋`, []);
   }
+  if (action === "tr") return cbTourPick(env, cb, chatId, msgId, tgId, parts);
   if (action === "sl") return cbSalat(env, cb, chatId, msgId, tgId, parts);
   if (action === "rem") return cbRem(env, cb, chatId, msgId, tgId, parts);
   if (action === "file") return cbFile(env, cb, chatId, msgId, tgId, parts);
@@ -6124,7 +6158,7 @@ const MENU_SECTIONS = {
     [{ text: "🎲 نرد", callback_data: "m:c:dice" }, { text: "✊ حجر ورقة مقص", callback_data: "m:c:rps" }],
     [{ text: "❌ إكس أو", callback_data: "m:c:xo" }, { text: "⏹ إنهاء اللعبة", callback_data: "m:c:end" }],
     [{ text: "⚔️ تحدي عضو", callback_data: "m:c:duel" }, { text: "🏅 ترتيب التحديات", callback_data: "m:c:duels" }],
-    [{ text: "🏆 بطولة (٤ لاعبين)", callback_data: "m:c:بطولة" }],
+    [{ text: "🏆 بطولة", callback_data: "p:tr:m" }],
   ] },
   points: { title: "النقاط والترتيب", icon: "💰", rows: [
     [{ text: "👛 محفظتي", callback_data: "m:c:wallet" }, { text: "🏆 الترتيب", callback_data: "m:c:top" }],
