@@ -2956,8 +2956,7 @@ async function cbCount(env, cb, chatId, msgId, tgId, parts) {
 const BANKS = ["🏦 البنك الأهلي المصري", "🏛 بنك مصر", "🏢 بنك القاهرة"];
 const BANK_START = 100;
 const INV_CD_MS = 5 * 60000;
-const INV_MAX_BET = 1000;
-const INV_MAX_PROFIT = 300;
+const INV_MAX_BET = 1000;  // سقف المبلغ للأعضاء العاديين (المالك من غير سقف)
 const INV_MIN = 50;
 const STEAL_CD_MS = 15 * 60000;
 const STEAL_MIN = 20, STEAL_MAX = 500, STEAL_HALF = 0.5;
@@ -3043,8 +3042,8 @@ async function investRun(env, chatId, tgId, amount) {
   const rr = Math.random();
   const mult = rr < 0.10 ? 2 : rr < 0.30 ? 1.5 : rr < 0.55 ? 1.2 : rr < 0.80 ? 0.8 : 0.4;
   let profit = Math.round(bet * (mult - 1));
-  if (profit > INV_MAX_PROFIT) profit = INV_MAX_PROFIT;
-  if (profit < -bet) profit = -bet;
+  if (profit > bet) profit = bet;      // أقصى مكسب = ضعف المبلغ
+  if (profit < -bet) profit = -bet;    // أقصى خسارة = المبلغ كله
   const back = bet + profit;
   if (back > 0) await addPoints(env, chatId, tgId, back);
   await run(env, `UPDATE bank SET last_inv = ? WHERE chat_id = ? AND tg_id = ?`, now, chatId, tgId).catch(() => {});
