@@ -7853,20 +7853,33 @@ function parseDurAr(input) {
   return Math.floor(total);
 }
 
-// «افتح الجروب 12 ساعة» / «اقفل الجروب 30 دقيقة» / «الجروب يقفل بعد ساعتين»
+// «افتح الجروب 12 ساعة» / «اقفلوا الجروب» / «الجروب يقفل بعد ساعتين» / «قفل الجروب لمدة 30 دقيقة»
+const GT_OPEN = ["افتح","فتح","افتحوا","فتحوا","افتحو","فتحو","افتحوها","فتحوها","تفتح","يفتح","يتفتح","هيفتح","هيتفتح"];
+const GT_CLOSE = ["اقفل","قفل","اقفلوا","قفلوا","اقفلو","قفلو","اقفلوها","قفلوها","اغلق","غلق","اغلقوا","غلقوا","يقفل","يتقفل","هيقفل","هيتقفل"];
+const GT_GRP = "(?:ال)?(?:جروب|جروپ|قروب|شات|مجموعه)";
+
 function groupTimerPhrase(text) {
   const raw = String(text || "").trim();
   if (!raw || raw.startsWith("/")) return null;
-  const s = normAr(raw).replace(/ئ/g, "ي");
-  let m = s.match(/^(?:يا )?(افتح|فتح|اقفل|قفل|اغلق|غلق) (?:ال)?(?:جروب|شات|مجموعه|جروپ)(?: |$)(.*)$/);
-  if (!m) m = s.match(/^(?:ال)?(?:جروب|شات|مجموعه) (يفتح|يتفتح|يقفل|يتقفل)(?: |$)(.*)$/);
-  if (!m) return null;
-  let rest = (m[2] || "").trim();
+  const s = normAr(raw).replace(/ئ/g, "ي").replace(/[!؟?.,،؛:]+/g, " ").replace(/\s+/g, " ").trim();
+  let verb = "", rest = "";
+  let m = s.match(new RegExp("^(?:يا )?(\\S+) " + GT_GRP + "(?: |$)(.*)$"));
+  if (m) { verb = m[1]; rest = (m[2] || "").trim(); }
+  else {
+    m = s.match(new RegExp("^" + GT_GRP + " (\\S+)(?: |$)(.*)$"));
+    if (m) { verb = m[1]; rest = (m[2] || "").trim(); }
+  }
+  if (!verb) return null;
+  const isOpen = GT_OPEN.includes(verb), isClose = GT_CLOSE.includes(verb);
+  if (!isOpen && !isClose) return null;
+  // «لمدة» / «مدة» مجرد حشو
+  rest = rest.replace(/^(?:لمدة|مده|مدة)(?: |$)/, "").trim();
   // «بعد» معناها مؤجل: الجروب يفضل زي ما هو والمؤقت ينفذ بعد المدة
   let delayed = false;
   const dm = rest.match(/^بعد(?: |$)(.*)$/);
   if (dm) { delayed = true; rest = (dm[1] || "").trim(); }
-  return { action: /^(افتح|فتح|يفتح|يتفتح)$/.test(m[1]) ? "open" : "close", rest, delayed };
+  rest = rest.replace(/^(?:لمدة|مده|مدة)(?: |$)/, "").trim();
+  return { action: isOpen ? "open" : "close", rest, delayed };
 }
 
 async function cmdGroupTimer(env, msg, req) {
