@@ -6476,6 +6476,23 @@ function plainCommand(text) {
   return { name: hit, args: rest };
 }
 
+// مقارنة اسم أمر: بتتجاهل الهمزات/التاء/الياء وشيل «ال» التعريف من أي ناحية
+function sameName(a, b) {
+  const forms = (x) => {
+    const n = normAr(x);
+    const out = new Set([n]);
+    const st = n.replace(/^ال/, "");
+    if (st) out.add(st);
+    return out;
+  };
+  const fa = forms(a), fb = forms(b);
+  for (const x of fa) if (fb.has(x)) return true;
+  return false;
+}
+
+// أوامر إدارة/حماية بتشتغل جوه الجروب بس (مش في الخاص)
+const GROUP_ONLY = new Set(["قفل","فتح","اقفل","افتح","مسح","حذف","ترحيب","قوانين","انذار","انزار","كتم","طرد","رفع","تنزيل","ترقيه","ادمن","اعدادات","حمايه","تفعيل","تعطيل","ردود","منشور","تثبيت","الغاء","فحص","اذاعه","اعلان","مجموعه","اعضاء","دعوه","دعوات","تصفير","تصفيه","حظر","بان","قنوات","بوتات","اوتو","سبام"].map((x) => normAr(x).replace(/^ال/, "")));
+
 async function handlePrivate(env, msg) {
   const text = (msg.text || "").trim();
   if (voiceOf(msg) && await handleVoice(env, msg)) return;
@@ -6526,11 +6543,16 @@ async function handlePrivate(env, msg) {
       "مواقيت","مواقيت_الصلاة","salat","prayer","مدينتي","المدينة","city","تنبيه_الصلاة","تنبيه","طقس","weather",
       "فكرني","ذكرني","remind","تذكيراتي","reminders","مذاكرة","بومودورو","study","pomo",
       "رصيد","تصفير"];
-    if (PLAY.includes(cmd.name) && COMMANDS[cmd.name]) {
+    // المقارنة بعد تطبيع الهمزات/التاء/الياء وشيل «ال» التعريف: «الالعاب» = «الألعاب» = «العاب»
+    const hit = Object.keys(COMMANDS).find((x) => sameName(x, cmd.name) && PLAY.some((p) => sameName(p, x)));
+    if (hit) {
       await touchUser(env, msg.from);
-      return COMMANDS[cmd.name](env, msg, cmd.args);
+      return COMMANDS[hit](env, msg, cmd.args);
     }
-    return send(env, msg.chat.id, "الأوامر دي بتشتغل جوه الجروب. ضيفني وأنا أوريك.");
+    if ([...GROUP_ONLY].some((g) => sameName(g, cmd.name))) {
+      return send(env, msg.chat.id, "الأمر ده بيشتغل جوه الجروب — ضيفني في جروب وأنا أوريك.");
+    }
+    return send(env, msg.chat.id, `الأمر ده مش متاح هنا 🙂\n${LINE}\nاكتب <code>اوامر</code> تشوف اللي أقدر أعمله.`);
   }
 
   await touchUser(env, msg.from);
@@ -6544,6 +6566,12 @@ async function handlePrivate(env, msg) {
   if (await gameInput(env, msg).catch(() => false)) return;
   const plain = (msg.text || "").trim();
   if (plain.length >= 2 && !plain.startsWith("/")) {
+    const nm = normAr(plain).replace(/\s+/g, "_").replace(/^ال/, "");
+    const P2 = new Set(["العاب","بنك","فلوسي","حسابي","يومي","صراحة","تفضل","عمري_ما","صندوق","يانصيب","تحدي","اكس","حجر","نرد","خمن","عجلة","ذاكرة","عد_الايموجي","تريفيا","بعثرة","اعلام","عواصم","حسبة","سباق","ماكينة","سلة","سهام","كورة","عملة","نكتة","فرفشة","فزورة","حزورة","مثل","امثال","مواقيت","طقس","تذكيراتي","ترتيب","متجر","نقاطي","استثمار","سرقه","شغل","حظ","كنز","هديتي"]);
+    if (P2.has(nm)) {
+      const k = Object.keys(COMMANDS).find((x) => normAr(x).replace(/_/g, "") === nm.replace(/_/g, ""));
+      if (k) { await touchUser(env, msg.from); return COMMANDS[k](env, msg, ""); }
+    }
     return send(env, msg.chat.id, [
       `<b>مش فاهم</b> 🙂`, LINE,
       `اكتب <code>اوامر</code> تشوف كل الأوامر، أو <code>العاب</code> للألعاب.`,
