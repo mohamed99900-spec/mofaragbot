@@ -2942,6 +2942,21 @@ async function duelRemind(env, maxAgeMs) {
   return sent;
 }
 
+// تحدي محدش قبله: بنقفله ونقول لصاحبه بدل ما يفضل معلق
+async function duelExpire(env, maxAgeMs) {
+  const now = Date.now(), done = [];
+  const rows = await qa(env, `SELECT * FROM duels WHERE status = 'pending' AND updated_at < ? LIMIT 20`, now - maxAgeMs).catch(() => []);
+  for (const row of rows) {
+    const r = await run(env, `UPDATE duels SET status = 'expired' WHERE id = ? AND status = 'pending'`, row.id).catch(() => null);
+    if (!(r && r.meta && r.meta.changes > 0)) continue;
+    if (row.msg_id) await edit(env, row.chat_id, row.msg_id, `⌛ التحدي انتهى وقته من غير ما حد يقبله.`, []).catch(() => {});
+    const label = DUEL_KINDS[row.kind] ? `${DUEL_KINDS[row.kind].icon} ${DUEL_KINDS[row.kind].label}` : row.kind;
+    await send(env, row.chat_id, `⌛ <b>تحدي ${label}</b>\n${LINE}\n<a href="tg://user?id=${row.p1}">${esc(row.p1n || "صاحب التحدي")}</a> محدش قبل تحديك. اعمله تاني وابعت الأمر بالرد على اللي عايز تلعب معاه.`).catch(() => {});
+    done.push(row.id);
+  }
+  return done;
+}
+
 async function duelFinish(env, d, slot, how) {
   // slot: 1/2 فايز، 0 تعادل
   d.status = "done"; d.winner = slot === 1 ? d.p1 : slot === 2 ? d.p2 : null;
@@ -3685,6 +3700,7 @@ async function runCron(env) {
   await slCron(env).catch(() => {});
   await remCron(env).catch(() => {});
   await duelRemind(env, DUEL_REMIND_MS).catch(() => {});
+  await duelExpire(env, DUEL_PENDING_MS).catch(() => {});
   const nowT = Date.now();
   // بطولة اتفتح تسجيلها ومحدش بدأها، أو بطولة واقفة يوم كامل: بنقفلها عشان متقفلش الجروب
   const staleReg = await qa(env, `SELECT id, chat_id, msg_id FROM tours WHERE status = 'reg' AND created_at < ?`, nowT - 3600000).catch(() => []);
@@ -7631,6 +7647,11 @@ export default {
         SIM = []; const sent = await duelRemind(env, age); const out = SIM.slice(); SIM = null;
         const again = await duelRemind(env, age);
         return json({ ok: true, sent, again, msgs: out.map((x) => ({ m: x.m, chat: x.p && x.p.chat_id, txt: String((x.p && x.p.text) || "").slice(0, 300) })) });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "duelexp") {
+        const age = Number(url.searchParams.get("age") || "0");
+        SIM = []; const done = await duelExpire(env, age); const out = SIM.slice(); SIM = null;
+        return json({ ok: true, done, msgs: out.map((x) => ({ m: x.m, txt: String((x.p && x.p.text) || "").slice(0, 240) })) });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "sim") {
         const tg = Number(url.searchParams.get("to") || String(env.ADMIN_IDS || "0").split(",")[0] || 0);
