@@ -3300,13 +3300,23 @@ async function cbGames(env, cb, chatId, msgId, tgId, parts) {
 const OWNER_TG = 8368500979;
 const OWNER_BAL = 100000000;
 async function ownerSeed(env, chatId, tgId) {
+  // المالك: بنفتحله حساب بنك تلقائي بس — الرصيد بيتصرف طبيعي زي أي عضو (مفيش فلور)
   if (String(tgId) !== String(OWNER_TG)) return;
   await bankInit(env);
   const b = await q1(env, `SELECT chat_id FROM bank WHERE chat_id = ? AND tg_id = ?`, chatId, tgId);
   if (!b) await run(env, `INSERT INTO bank (chat_id, tg_id, bank, opened_at, last_inv, last_steal) VALUES (?, ?, ?, ?, 0, 0)`, chatId, tgId, BANKS[0], Date.now()).catch(() => {});
-  const w = await q1(env, `SELECT points FROM points WHERE chat_id = ? AND tg_id = ?`, chatId, tgId);
-  if (!w) await run(env, `INSERT INTO points (chat_id, tg_id, points, spent, last_earn, last_daily) VALUES (?, ?, ?, 0, 0, 0)`, chatId, tgId, OWNER_BAL).catch(() => {});
-  else if (Number(w.points || 0) < OWNER_BAL) await run(env, `UPDATE points SET points = ? WHERE chat_id = ? AND tg_id = ?`, OWNER_BAL, chatId, tgId).catch(() => {});
+}
+/** أمر المالك: «رصيد 100000000» يظبط الرصيد، «تصفير» يخليه صفر */
+async function cmdSetBal(env, msg, args) {
+  if (!isOwner(env, msg.from.id)) return xrReply(env, msg, `الأمر ده للمالك بس.`);
+  const zero = /^(0|تصفير|صفر)$/.test(String(args || "").trim());
+  const n = zero ? 0 : xrNum(args);
+  if (!zero && !(n > 0)) return xrReply(env, msg, `اكتب المبلغ: <code>رصيد 100000000</code> أو <code>رصيد تصفير</code>.`);
+  const chatId = msg.chat.id, tgId = msg.from.id;
+  await run(env, `INSERT INTO points (chat_id, tg_id, points, spent, last_earn, last_daily) VALUES (?, ?, ?, 0, 0, 0)
+    ON CONFLICT(chat_id, tg_id) DO UPDATE SET points = excluded.points`, chatId, tgId, n).catch(() => {});
+  const w = await walletOf(env, chatId, tgId);
+  return xrReply(env, msg, `💰 <b>الرصيد اتظبط</b>\nرصيدك دلوقتي: <b>${w.points || 0}</b>`);
 }
 
 /* ---------- نداء البوت بالاسم: «يا بوت …» ---------- */
@@ -6273,6 +6283,7 @@ COMMANDS["استثمار"] = cmdInvest; COMMANDS["استثمر"] = cmdInvest;
 COMMANDS["سرقه"] = cmdSteal; COMMANDS["سرقة"] = cmdSteal; COMMANDS["اسرق"] = cmdSteal;
 COMMANDS["شغل"] = cmdWork; COMMANDS["اشتغل"] = cmdWork;
 COMMANDS["حظ"] = cmdLuckBet; COMMANDS["حظي"] = cmdLuckBet; COMMANDS["حظك"] = cmdLuckBet;
+COMMANDS["رصيد"] = cmdSetBal; COMMANDS["ضبط_الرصيد"] = cmdSetBal;
 COMMANDS["كنز"] = cmdTreasure;
 COMMANDS["العاب"] = cmdGames; COMMANDS["ألعاب"] = cmdGames; COMMANDS["الالعاب"] = cmdGames;
 COMMANDS["اضف"] = cmdAdd;
@@ -6390,7 +6401,7 @@ function plainIndex() {
 
 // أوامر بتاخد كلام بعدها (كتم 10m / قرآن الكهف / تنظيف 20)
 const PLAIN_ARG = new Set(["تحدي","تحدى","كتم","تنظيف","قرآن","ايه","بحث_قران","ملف","رتبة","اقصى_حروف","اقصى_ايموجي","كلمات",
-  "استمع","سمع","تلاوة","قراء","صراحة","استفتاء","ميلادي","مدينتي","المدينة","فكرني","ذكرني","city","remind","تنبيه","تنبيه_الصلاة","طقس","مذاكرة","بومودورو","study","pomo","حظ","حظي","حظك","استثمار","استثمر","هدية","هديه","هديتي","حول","تحويل","تبرع","مزاد","بيع","رهان"].map(normAr));
+  "استمع","سمع","تلاوة","قراء","صراحة","استفتاء","ميلادي","مدينتي","المدينة","فكرني","ذكرني","city","remind","تنبيه","تنبيه_الصلاة","طقس","مذاكرة","بومودورو","study","pomo","حظ","حظي","حظك","استثمار","استثمر","هدية","هديه","هديتي","حول","تحويل","تبرع","مزاد","بيع","رهان","رصيد","ضبط_الرصيد"].map(normAr));
 
 // كلمة عربية في أول الرسالة = نفس الأمر. مطابقة تامة على الكلمة الأولى، ومفيش أي تدخل في الكلام العادي.
 function plainCommand(text) {
@@ -7998,7 +8009,6 @@ async function earnMessage(env, chatId, tgId) {
     WHERE points.last_earn < ?`, chatId, tgId, now, now - 60000);
 }
 async function walletOf(env, chatId, tgId) {
-  if (String(tgId) === "8368500979") await ownerSeed(env, chatId, tgId);
   return (await q1(env, `SELECT points, spent, last_daily FROM points WHERE chat_id = ? AND tg_id = ?`, chatId, tgId)) ||
     { points: 0, spent: 0, last_daily: 0 };
 }
