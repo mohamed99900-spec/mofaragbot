@@ -2956,12 +2956,10 @@ async function cbCount(env, cb, chatId, msgId, tgId, parts) {
 const BANKS = ["🏦 البنك الأهلي المصري", "🏛 بنك مصر", "🏢 بنك القاهرة"];
 const BANK_START = 100;
 const INV_CD_MS = 5 * 60000;
-const INV_MAX_BET = 1000;  // سقف المبلغ للأعضاء العاديين (المالك من غير سقف)
 const INV_MIN = 50;
 const STEAL_CD_MS = 15 * 60000;
-const STEAL_MIN = 20, STEAL_MAX = 500, STEAL_HALF = 0.5;
-const STEAL_FINE_PCT = 0.05, STEAL_FINE_MIN = 10, STEAL_FINE_MAX = 100;
-const MG_DAILY_CAP = 400;
+const STEAL_MIN = 20;
+const STEAL_FINE_PCT = 0.05, STEAL_FINE_MIN = 10;
 
 let BANK_READY = false;
 async function bankInit(env) {
@@ -3001,7 +2999,7 @@ async function openBank(env, chatId, tgId, idx) {
     `<b>اتفتح حسابك</b> 🎉`, LINE,
     `البنك: <b>${esc(name)}</b>`,
     `هدية الافتتاح: <b>+${BANK_START}</b>`,
-    `رصيدك: <b>${w.points || 0}</b>`,
+    `رصيدك: <b>${nf(w.points)}</b>`,
     ``,
     `<i>استثمر كل 5 دقايق، اسرق حد كل ربع ساعة، والعب «شغل» و«حظ» و«كنز» عشان تكسب.</i>`,
   ].join("\n") };
@@ -3018,10 +3016,10 @@ async function bankPanel(env, chatId, tgId) {
     text: [
       `<b>حسابك البنكي</b> 🏦`, LINE,
       `البنك: <b>${esc(b.bank)}</b>`,
-      `الرصيد: <b>${w.points || 0}</b> نقطة`,
+      `الرصيد: <b>${nf(w.points)}</b> نقطة`,
       `الاستثمار: ${invLeft ? `بعد ${invLeft} ثانية` : "متاح دلوقتي ✅"}`,
       `السرقة: ${stlLeft ? `بعد ${stlLeft} ثانية` : "متاحة دلوقتي ✅"}`,
-      `كسب ألعاب النهاردة: <b>${today}</b> من <b>${MG_DAILY_CAP}</b>`,
+      `كسب ألعاب النهاردة: <b>${today}</b>`,
     ].join("\n"),
     kb: [[{ text: "📈 استثمر", callback_data: "p:bnk:inv" }, { text: "🔄 تحديث", callback_data: "p:bnk:me" }]],
   };
@@ -3036,14 +3034,11 @@ async function investRun(env, chatId, tgId, amount) {
   const bal = w.points || 0;
   if (bal < INV_MIN) return { text: `محتاج <b>${INV_MIN}</b> نقطة على الأقل عشان تستثمر.` };
   let bet = Number(amount) || Math.min(100, bal);
-  bet = Math.min(bet, isOwner(env, tgId) ? bal : INV_MAX_BET, bal);
+  bet = Math.min(bet, bal);
   if (bet < INV_MIN) bet = Math.min(INV_MIN, bal);
   if (!(await debit(env, chatId, tgId, bet, false))) return { text: `رصيدك مش كفاية.` };
-  const rr = Math.random();
-  const mult = rr < 0.10 ? 2 : rr < 0.30 ? 1.5 : rr < 0.55 ? 1.2 : rr < 0.80 ? 0.8 : 0.4;
-  let profit = Math.round(bet * (mult - 1));
-  if (profit > bet) profit = bet;      // أقصى مكسب = ضعف المبلغ
-  if (profit < -bet) profit = -bet;    // أقصى خسارة = المبلغ كله
+  const mult = Math.round((0.4 + Math.random() * 1.6) * 100) / 100;   // عشوائي متصل من ×0.4 لـ ×2
+  const profit = Math.round(bet * (mult - 1));
   const back = bet + profit;
   if (back > 0) await addPoints(env, chatId, tgId, back);
   await run(env, `UPDATE bank SET last_inv = ? WHERE chat_id = ? AND tg_id = ?`, now, chatId, tgId).catch(() => {});
@@ -3052,10 +3047,10 @@ async function investRun(env, chatId, tgId, amount) {
   return {
     text: [
       `<b>استثمار</b> ${profit >= 0 ? "📈 <b>مكسب</b>" : "📉 <b>خسارة</b>"}`, LINE,
-      `حطيت: <b>${bet}</b>`,
+      `حطيت: <b>${nf(bet)}</b>`,
       `العائد: <b>×${mult}</b>`,
-      profit >= 0 ? `رجعت: <b>${back}</b> (+${profit})` : `رجعت: <b>${back}</b> (${profit})`,
-      `رصيدك: <b>${w2.points || 0}</b>`,
+      profit >= 0 ? `رجعت: <b>${nf(back)}</b> (+${nf(profit)})` : `رجعت: <b>${nf(back)}</b> (${nf(profit)})`,
+      `رصيدك: <b>${nf(w2.points)}</b>`,
     ].join("\n"),
   };
 }
@@ -3073,7 +3068,7 @@ async function bankPrivate(env, chatId, tgId) {
     const invLeft = Math.max(0, Math.ceil((INV_CD_MS - (now - (r.last_inv || 0))) / 1000));
     const stlLeft = Math.max(0, Math.ceil((STEAL_CD_MS - (now - (r.last_steal || 0))) / 1000));
     lines.push(``, `<b>${esc(r.bank)}</b> — ${r.chat_id === chatId ? "الحساب الشخصي" : esc((g && g.title) || "جروب " + r.chat_id)}`);
-    lines.push(`الرصيد: <b>${w.points || 0}</b>`);
+    lines.push(`الرصيد: <b>${nf(w.points)}</b>`);
     lines.push(`استثمار: ${invLeft ? invLeft + " ثانية" : "متاح ✅"} · سرقة: ${stlLeft ? stlLeft + " ثانية" : "متاحة ✅"}`);
   }
   lines.push(``, `<i>اللعب والاستثمار والسرقة جوه الجروب — وهنا بتشوف حساباتك كلها.</i>`);
@@ -3111,23 +3106,26 @@ async function cmdSteal(env, msg) {
   await run(env, `UPDATE bank SET last_steal = ? WHERE chat_id = ? AND tg_id = ?`, Date.now(), chatId, tgId).catch(() => {});
   if (Math.random() < 0.6) {
     const tb0 = tw.points || 0;
-    const maxTake = Math.max(1, Math.min(STEAL_MAX, Math.max(STEAL_MIN, Math.round(tb0 * STEAL_HALF)), tb0));
-    const take = Math.max(1, Math.min(maxTake, STEAL_MIN + Math.floor(Math.random() * Math.max(1, maxTake - STEAL_MIN + 1))));
+    const frac = 0.05 + Math.random() * 0.45;             // نسبة عشوائية متصلة 5% → 50%
+    let take = Math.round(tb0 * frac);
+    if (take < STEAL_MIN) take = Math.min(tb0, STEAL_MIN);
+    if (take > tb0) take = tb0;
+    if (take < 1) take = 1;
     const got = await debit(env, chatId, tgt.id, take, false);
     if (!got) return xrReply(env, msg, `الرصيد اتغير قبل ما تاخد حاجة — جرّب تاني بعدين.`);
     await addPoints(env, chatId, tgId, take);
     await xrLog(env, chatId, "steal", tgId, tgt.id, take, "ok");
     const w = await walletOf(env, chatId, tgId);
-    return xrReply(env, msg, [`🕵️ <b>سرقة ناجحة</b>`, LINE, `<b>${esc(msg.from.first_name)}</b> خد <b>${take}</b> نقطة من <b>${esc(tgt.name)}</b>`, `رصيدك: <b>${w.points || 0}</b>`].join("\n"));
+    return xrReply(env, msg, [`🕵️ <b>سرقة ناجحة</b>`, LINE, `<b>${esc(msg.from.first_name)}</b> خد <b>${nf(take)}</b> نقطة من <b>${esc(tgt.name)}</b>`, `رصيدك: <b>${nf(w.points)}</b>`].join("\n"));
   }
   const my = await walletOf(env, chatId, tgId);
   const myBal = my.points || 0;
-  let fine = Math.max(STEAL_FINE_MIN, Math.min(STEAL_FINE_MAX, Math.round(myBal * STEAL_FINE_PCT)));
+  let fine = Math.max(STEAL_FINE_MIN, Math.round(myBal * STEAL_FINE_PCT));
   fine = Math.min(fine, myBal);
   if (fine > 0 && await debit(env, chatId, tgId, fine, false)) await addPoints(env, chatId, tgt.id, fine);
   await xrLog(env, chatId, "steal", tgId, tgt.id, -fine, "fail");
   const w2 = await walletOf(env, chatId, tgId);
-  return xrReply(env, msg, [`🚨 <b>السرقة فشلت</b>`, LINE, `مسكوك متلبس! غرامة <b>${fine}</b> نقطة راحت لـ <b>${esc(tgt.name)}</b>`, `رصيدك: <b>${w2.points || 0}</b>`].join("\n"));
+  return xrReply(env, msg, [`🚨 <b>السرقة فشلت</b>`, LINE, `مسكوك متلبس! غرامة <b>${nf(fine)}</b> نقطة راحت لـ <b>${esc(tgt.name)}</b>`, `رصيدك: <b>${nf(w2.points)}</b>`].join("\n"));
 }
 async function cbBank(env, cb, chatId, msgId, tgId, parts) {
   const act = parts[1];
@@ -3189,9 +3187,7 @@ async function mgRun(env, chatId, tgId, kind) {
   const wait = boss ? 0 : await cooled(env, `mg:${kind}:${chatId}:${tgId}`, cfg.cd);
   if (wait) return { text: `${cfg.emoji} <b>${cfg.label}</b> — استنى <b>${wait}</b> ثانية ⏳` };
   const used = boss ? 0 : await mgEarnedToday(env, chatId, tgId);
-  if (used >= MG_DAILY_CAP) return { text: `🛑 وصلت حد كسب الألعاب النهاردة <b>${MG_DAILY_CAP}</b> نقطة.\nارجع بكرة، أو جرّب «استثمار» و«سرقه».` };
   let gain = mgRoll(kind);
-  if (used + gain > MG_DAILY_CAP) gain = Math.max(0, MG_DAILY_CAP - used);
   if (gain > 0) {
     await addPoints(env, chatId, tgId, gain);
     await kvSet(env, mgDayKey(chatId, tgId), String(used + gain), 0);
@@ -3208,8 +3204,8 @@ async function mgRun(env, chatId, tgId, kind) {
     text: [
       head, LINE,
       flavor,
-      `رصيدك: <b>${w.points || 0}</b>`,
-      `<i>كسب ألعاب النهاردة: ${used + gain} من ${MG_DAILY_CAP}</i>`,
+      `رصيدك: <b>${nf(w.points)}</b>`,
+      `<i>كسب ألعاب النهاردة: ${used + gain}</i>`,
     ].join("\n"),
     kb: [[{ text: `${cfg.emoji} ${cfg.label} تاني`, callback_data: `p:bnk:mg:${kind}` }, { text: "🏦 حسابي", callback_data: "p:bnk:me" }]],
   };
@@ -3315,7 +3311,7 @@ async function cmdSetBal(env, msg, args) {
   await run(env, `INSERT INTO points (chat_id, tg_id, points, spent, last_earn, last_daily) VALUES (?, ?, ?, 0, 0, 0)
     ON CONFLICT(chat_id, tg_id) DO UPDATE SET points = excluded.points`, chatId, tgId, n).catch(() => {});
   const w = await walletOf(env, chatId, tgId);
-  return xrReply(env, msg, `💰 <b>الرصيد اتظبط</b>\nرصيدك دلوقتي: <b>${w.points || 0}</b>`);
+  return xrReply(env, msg, `💰 <b>الرصيد اتظبط</b>\nرصيدك دلوقتي: <b>${nf(w.points)}</b>`);
 }
 
 /* ---------- نداء البوت بالاسم: «يا بوت …» ---------- */
@@ -3359,7 +3355,7 @@ async function cmdBotCall(env, msg, rest) {
 
 
 /* ---------- لعبة «حظ»: تضاعف أو تخسر النص ---------- */
-const LUCK_CD = 600, LUCK_MIN = 20, LUCK_MAX = 500, LUCK_WIN = 0.35, LUCK_DEFAULT = 50;
+const LUCK_CD = 600, LUCK_MIN = 20, LUCK_WIN = 0.35, LUCK_DEFAULT = 50;
 async function cmdLuckBet(env, msg, args) {
   if (xrGroupOnly(env, msg)) return;
   const chatId = msg.chat.id, tgId = msg.from.id;
@@ -3370,7 +3366,7 @@ async function cmdLuckBet(env, msg, args) {
   const bal = w.points || 0;
   if (bal < LUCK_MIN) return xrReply(env, msg, `محتاج <b>${LUCK_MIN}</b> نقطة على الأقل تلعب بيها.`);
   let stake = xrNum(args) || LUCK_DEFAULT;
-  stake = Math.min(Math.max(stake, LUCK_MIN), isOwner(env, tgId) ? bal : LUCK_MAX, bal);
+  stake = Math.min(Math.max(stake, LUCK_MIN), bal);
   if (!(await debit(env, chatId, tgId, stake, false))) return xrReply(env, msg, `رصيدك مش كفاية.`);
   const win = Math.random() < LUCK_WIN;
   const back = win ? stake * 2 : Math.round(stake / 2);
@@ -3380,9 +3376,9 @@ async function cmdLuckBet(env, msg, args) {
   return xrReply(env, msg, [
     win ? `🍀 <b>حظك حلو</b> — فلوسك اتضاعفت` : `😞 <b>حظك وحش</b> — راح نص المبلغ`,
     LINE,
-    `حطيت: <b>${stake}</b>`,
-    win ? `خدت: <b>${back}</b> (+${stake})` : `رجعلك: <b>${back}</b> (−${stake - back})`,
-    `رصيدك: <b>${w2.points || 0}</b>`,
+    `حطيت: <b>${nf(stake)}</b>`,
+    win ? `خدت: <b>${nf(back)}</b> (+${nf(stake)})` : `رجعلك: <b>${nf(back)}</b> (−${nf(stake - back)})`,
+    `رصيدك: <b>${nf(w2.points)}</b>`,
     `<i>نسبة الكسب 35% — والتاني 65%. كل 10 دقايق.</i>`,
   ].join("\n"), [[{ text: "🍀 العب تاني", callback_data: "p:gm:1" }, { text: "🏦 حسابي", callback_data: "p:bnk:me" }]]);
 }
@@ -4088,6 +4084,7 @@ async function debit(env, chatId, uid, n, spent, why) {
 }
 const xrReply = (env, msg, t, kb) => send(env, msg.chat.id, t, kb || null, { reply_to_message_id: msg.message_id }).catch(() => {});
 const xrGroupOnly = () => false;  // كل الأوامر بقت شغالة في الخاص والجروب
+const nf = (v) => { const n = Math.round(Number(v) || 0); return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); };
 const xrNum = (s) => { const m = A2E(s).match(/\d+/); return m ? parseInt(m[0], 10) : 0; };
 const xrLog = (env, chatId, kind, a, b, n, note) => run(env, `INSERT INTO econ_log (chat_id, kind, a, b, n, note, ts) VALUES (?, ?, ?, ?, ?, ?, ?)`, chatId, kind, a, b, n, note || null, Date.now());
 
@@ -4288,9 +4285,8 @@ async function cmdTransfer(env, msg, args, gift) {
   const n = xrNum(args);
   if (!tgt || tgt.unknown || !n) return xrReply(env, msg, `رد على رسالة العضو واكتب المبلغ.\nمثال: <code>/${gift ? "هدية" : "حول"} 50</code>`);
   if (gift) {
-    const GIFT_MIN = 10, GIFT_MAX = 2000;
+    const GIFT_MIN = 10;
     if (n < GIFT_MIN) return xrReply(env, msg, `أقل هدية <b>${GIFT_MIN}</b> نقطة.`);
-    if (n > GIFT_MAX) return xrReply(env, msg, `أكبر هدية <b>${GIFT_MAX}</b> نقطة في المرة.`);
     const me = await walletOf(env, msg.chat.id, msg.from.id);
     if ((me.points || 0) < n) return xrReply(env, msg, `رصيدك <b>${me.points || 0}</b> نقطة — مش كفاية لهدية <b>${n}</b>.`);
     const tb = await bankOf(env, msg.chat.id, tgt.id);
@@ -4303,8 +4299,8 @@ async function cmdTransfer(env, msg, args, gift) {
   await xrLog(env, msg.chat.id, gift ? "gift" : "transfer", msg.from.id, tgt.id, n, "tax " + tax);
   const w = await walletOf(env, msg.chat.id, msg.from.id);
   return xrReply(env, msg, gift
-    ? `🎁 <b>${esc(msg.from.first_name)}</b> بعت هدية <b>${n}</b> نقطة لـ <b>${esc(tgt.name)}</b> 💝\nرصيدك: <b>${w.points || 0}</b>`
-    : `💸 اتحوّل <b>${n - tax}</b> نقطة لـ <b>${esc(tgt.name)}</b> (ضريبة ${tax}).\nرصيدك: <b>${w.points || 0}</b>`);
+    ? `🎁 <b>${esc(msg.from.first_name)}</b> بعت هدية <b>${nf(n)}</b> نقطة لـ <b>${esc(tgt.name)}</b> 💝\nرصيدك: <b>${nf(w.points)}</b>`
+    : `💸 اتحوّل <b>${nf(n - tax)}</b> نقطة لـ <b>${esc(tgt.name)}</b> (ضريبة ${tax}).\nرصيدك: <b>${nf(w.points)}</b>`);
 }
 const cmdGift = (env, msg, args) => cmdTransfer(env, msg, args, true);
 async function cmdAdjust(env, msg, args, sign) {
@@ -4316,7 +4312,7 @@ async function cmdAdjust(env, msg, args, sign) {
   else await run(env, `UPDATE points SET points = MAX(0, points - ?) WHERE chat_id = ? AND tg_id = ?`, n, msg.chat.id, tgt.id);
   await xrLog(env, msg.chat.id, sign > 0 ? "admin_add" : "admin_take", msg.from.id, tgt.id, n);
   const w = await walletOf(env, msg.chat.id, tgt.id);
-  return xrReply(env, msg, `${sign > 0 ? "➕ اتضاف" : "➖ اتخصم"} <b>${n}</b> نقطة ${sign > 0 ? "لـ" : "من"} <b>${esc(tgt.name)}</b> (بواسطة ${esc(msg.from.first_name)}). رصيده: <b>${w.points || 0}</b>`);
+  return xrReply(env, msg, `${sign > 0 ? "➕ اتضاف" : "➖ اتخصم"} <b>${nf(n)}</b> نقطة ${sign > 0 ? "لـ" : "من"} <b>${esc(tgt.name)}</b> (بواسطة ${esc(msg.from.first_name)}). رصيده: <b>${nf(w.points)}</b>`);
 }
 const cmdAdd = (env, msg, args) => cmdAdjust(env, msg, args, 1);
 const cmdTake = (env, msg, args) => cmdAdjust(env, msg, args, -1);
@@ -4331,7 +4327,7 @@ async function cmdBox(env, msg) {
   else if (r < 0.40) { win = 60; label = "🙂 كسبت شوية"; } else if (r < 0.70) { win = 25; label = "😅 أقل من اللي دفعته"; } else { win = 0; label = "📦 صندوق فاضي"; }
   if (win) await addPoints(env, msg.chat.id, msg.from.id, win);
   const w = await walletOf(env, msg.chat.id, msg.from.id);
-  return xrReply(env, msg, `🎁 <b>الصندوق الغامض</b>\n${LINE}\n${label}\nدفعت ${BOX_COST} وطلع لك <b>${win}</b>\nرصيدك: <b>${w.points || 0}</b>`, [[{ text: "🎁 صندوق تاني", callback_data: "p:xp:box" }]]);
+  return xrReply(env, msg, `🎁 <b>الصندوق الغامض</b>\n${LINE}\n${label}\nدفعت ${BOX_COST} وطلع لك <b>${nf(win)}</b>\nرصيدك: <b>${nf(w.points)}</b>`, [[{ text: "🎁 صندوق تاني", callback_data: "p:xp:box" }]]);
 }
 const TICKET = 20;
 async function cmdLottery(env, msg, args) {
@@ -5606,9 +5602,9 @@ async function cmdBet(env, msg, args) {
   await xInit(env); if (xrGroupOnly(env, msg)) return;
   const rp = msg.reply_to_message, n = xrNum(args), side = /(^|\s)([12١٢])(\s|$)/.exec(A2E(String(args || "").replace(/^\s*\d+/, "")));
   const d = rp && await q1(env, `SELECT * FROM duels WHERE chat_id = ? AND msg_id = ?`, msg.chat.id, rp.message_id);
-  if (!d || d.status !== "active") return xrReply(env, msg, `رد على رسالة تحدي شغال واكتب: <code>/رهان 50 1</code> (1 = اللاعب الأول، 2 = التاني). أقل رهان 10 وأعلى 500.`);
+  if (!d || d.status !== "active") return xrReply(env, msg, `رد على رسالة تحدي شغال واكتب: <code>/رهان 50 1</code> (1 = اللاعب الأول، 2 = التاني). أقل رهان 10.`);
   const slot = side ? Number(A2E(side[2])) : 0;
-  if (!(n >= 10 && n <= 500) || !slot) return xrReply(env, msg, `اكتب المبلغ (10 لـ 500) ورقم اللاعب 1 أو 2. مثال: <code>/رهان 50 2</code>`);
+  if (!(n >= 10) || !slot) return xrReply(env, msg, `اكتب المبلغ (من 10 وطالع) ورقم اللاعب 1 أو 2. مثال: <code>/رهان 50 2</code>`);
   if (msg.from.id === d.p1 || msg.from.id === d.p2) return xrReply(env, msg, `اللاعبين مينفعش يراهنوا على تحديهم.`);
   if (await q1(env, `SELECT 1 AS x FROM bets WHERE duel_id = ? AND uid = ?`, d.id, msg.from.id)) return xrReply(env, msg, `راهنت على التحدي ده خلاص.`);
   if (!(await debit(env, msg.chat.id, msg.from.id, n, true, "رهان"))) return xrReply(env, msg, `رصيدك مش كفاية.`);
@@ -6468,7 +6464,8 @@ async function handlePrivate(env, msg) {
       "استمع","سمع","تلاوة","قراء",
       "نكتة","فرفشة","فزورة","حزورة","مثل","امثال","أمثال",
       "مواقيت","مواقيت_الصلاة","salat","prayer","مدينتي","المدينة","city","تنبيه_الصلاة","تنبيه","طقس","weather",
-      "فكرني","ذكرني","remind","تذكيراتي","reminders","مذاكرة","بومودورو","study","pomo"];
+      "فكرني","ذكرني","remind","تذكيراتي","reminders","مذاكرة","بومودورو","study","pomo",
+      "رصيد","تصفير"];
     if (PLAY.includes(cmd.name) && COMMANDS[cmd.name]) {
       await touchUser(env, msg.from);
       return COMMANDS[cmd.name](env, msg, cmd.args);
@@ -6477,6 +6474,12 @@ async function handlePrivate(env, msg) {
   }
 
   await touchUser(env, msg.from);
+  // المالك: «رصيد 100000000000000» أو «تصفير» بيشتغلوا في الخاص كمان
+  {
+    const raw = (msg.text || "").trim();
+    const bm = raw.match(/^(?:رصيد|تصفير|صفر)\s*(.*)$/);
+    if (bm && isOwner(env, msg.from.id)) return cmdSetBal(env, msg, /^(تصفير|صفر)/.test(raw) ? "0" : bm[1]);
+  }
   // لعبة شغالة في الخاص؟ كلامه بيروح للعبة الأول، والذكاء مش بيتدخل
   if (await gameInput(env, msg).catch(() => false)) return;
   const plain = (msg.text || "").trim();
@@ -8033,7 +8036,7 @@ function levelOf(points) {
 const lineRank = (i) => MEDALS[i] || `${i + 1}.`;
 
 async function cmdDaily(env, msg) {
-  const chatId = msg.chat.type === "private" ? 0 : msg.chat.id;
+  const chatId = msg.chat.id;
   const day = todayKey();
   const w = await walletOf(env, chatId, msg.from.id);
   if (String(w.last_daily || "") === day) {
@@ -8063,14 +8066,14 @@ async function cmdEmoji(env, msg, args) {
   return xrReply(env, msg, `✅ الإيموجي ${e} هيظهر جنب اسمك في محفظتك وردود البوت.`);
 }
 async function cmdWallet(env, msg) {
-  const chatId = msg.chat.type === "private" ? 0 : msg.chat.id;
+  const chatId = msg.chat.id;
   const w = await walletOf(env, chatId, msg.from.id);
   const gp = chatId ? await placeInGroup(env, chatId, msg.from.id) : 0;
   const gl = await placeGlobal(env, msg.from.id);
   const rows = [
     `<b>محفظتك</b> 💰`, LINE,
     ...((await badgeOf(env, chatId, msg.from.id)) ? [`الشارة: <b>${await badgeOf(env, chatId, msg.from.id)}</b>`] : []),
-    `النقاط: <b>${w.points || 0}</b>`,
+    `النقاط: <b>${nf(w.points)}</b>`,
     `المستوى: <b>${levelOf(w.points)}</b>`,
     `المصروف: <b>${w.spent || 0}</b>`,
   ];
@@ -8141,7 +8144,7 @@ const SHOP = [
 ];
 function shopText(w, C = {}) {
   return [`<b>المتجر</b> 🛍`, LINE,
-    `معاك: <b>${w.points || 0}</b> نقطة`,
+    `معاك: <b>${nf(w.points)}</b> نقطة`,
     ``,
     ...SHOP.map((s) => `• <b>${s.name}</b> — ${C[s.id] || s.cost} نقطة\n  <i>${s.desc}</i>`)].join("\n");
 }
@@ -8152,7 +8155,7 @@ function shopKb(C = {}) {
 async function shopCosts(env, chatId) { const o = {}; for (const s of SHOP) o[s.id] = await priceOf(env, chatId, s); return o; }
 function applyCosts(o) { for (const s of SHOP) if (o[s.id]) s.cost = o[s.id]; }
 async function cmdShop(env, msg) {
-  const chatId = msg.chat.type === "private" ? 0 : msg.chat.id;
+  const chatId = msg.chat.id;
   const w = await walletOf(env, chatId, msg.from.id);
   return send(env, msg.chat.id, shopText(w, await shopCosts(env, chatId)), shopKb(await shopCosts(env, chatId)));
 }
@@ -8181,7 +8184,7 @@ async function cbShop(env, cb, chatId, msgId, parts) {
   await xInit(env); await xrLog(env, chatId, "spend", cb.from.id, 0, cost, s.name);
   const w2 = await walletOf(env, chatId, cb.from.id);
   await answerCb(env, cb.id, `اتشترى ✅`);
-  return edit(env, chatId, msgId, [`<b>تم الشراء</b> ✅`, LINE, `${s.name}`, `فاضل معاك: <b>${w2.points || 0}</b> نقطة`].join("\n"), shopKb(await shopCosts(env, chatId)));
+  return edit(env, chatId, msgId, [`<b>تم الشراء</b> ✅`, LINE, `${s.name}`, `فاضل معاك: <b>${nf(w2.points)}</b> نقطة`].join("\n"), shopKb(await shopCosts(env, chatId)));
 }
 
 async function cbWallet(env, cb, chatId, msgId) {
@@ -8189,7 +8192,7 @@ async function cbWallet(env, cb, chatId, msgId) {
   const gp = chatId > 0 ? await placeInGroup(env, chatId, cb.from.id) : 0;
   const gl = await placeGlobal(env, cb.from.id);
   await answerCb(env, cb.id);
-  return edit(env, chatId, msgId, [`<b>محفظتك</b> 💰`, LINE, `النقاط: <b>${w.points || 0}</b>`,
+  return edit(env, chatId, msgId, [`<b>محفظتك</b> 💰`, LINE, `النقاط: <b>${nf(w.points)}</b>`,
     gp ? `ترتيبك في الجروب: <b>${gp}</b>` : ``, `ترتيبك على كل الجروبات: <b>${gl}</b>`].filter(Boolean).join("\n"),
     [[{ text: "🛍 المتجر", callback_data: "p:shop:menu" }]]);
 }
