@@ -5329,6 +5329,13 @@ const COMMANDS = {
 
 const AI_TOOL_CMDS = new Set(Object.values(AI_TOOLS).map((t) => t.cmd));
 for (const [k, t] of Object.entries(AI_TOOLS)) COMMANDS[t.cmd] = (env, msg, args) => cmdAiTool(env, msg, k, args);
+const cmdAbout = (env, msg) => send(env, msg.chat.id, [
+  `<b>${esc(title(env))}</b>`, LINE,
+  `نسخة <code>${VERSION}</code>`,
+  `إدارة جروبات كاملة: حماية، عقوبات، ألعاب وتحديات، نقاط، ذكاء اصطناعي، قرآن وأذكار، مكتبة ملفات.`,
+  LINE, `<i>تطوير: ${DEV}</i>`,
+].join("\n"), [[{ text: "📋 الأوامر", callback_data: "m:help" }, { text: "🏠 المنيو", callback_data: "m:home" }]], { reply_to_message_id: msg.message_id }).catch(() => {});
+COMMANDS["عن_البوت"] = cmdAbout; COMMANDS["عن_بوت"] = cmdAbout; COMMANDS["about"] = cmdAbout;
 COMMANDS["ذكاء"] = cmdAi;
 COMMANDS["تخيل"] = cmdImagine; COMMANDS["imagine"] = cmdImagine;
 COMMANDS["نص"] = cmdOcr; COMMANDS["ocr"] = cmdOcr;
@@ -5413,11 +5420,14 @@ function parseCommand(text) {
   if (!m) return null;
   let name = m[1].toLowerCase();
   if (AR_ALIASES[name]) name = AR_ALIASES[name];
-  // نفس الأمر بأي شكل للهمزة/التاء المربوطة/الياء: /قرآن = /قران
+  // نفس الأمر بأي شكل للهمزة/التاء المربوطة/الياء، وبـ«ال» التعريف، وبمسافة بدل الشرطة: /قرآن = /قران = /الطقس = /طقس
   if (!COMMANDS[name] && name !== "start" && name !== "menu" && name !== "help") {
-    const n2 = normAr(name);
-    if (AR_ALIASES[n2]) name = AR_ALIASES[n2];
-    else if (COMMANDS[n2]) name = n2;
+    const base = normAr(name);
+    const cands = [base, base.replace(/^ال/, ""), base.replace(/\s+/g, "_"), base.replace(/^ال/, "").replace(/\s+/g, "_")];
+    for (const c of cands) {
+      const hit = AR_ALIASES[c] || (COMMANDS[c] ? c : null);
+      if (hit && (COMMANDS[hit] || hit === "start" || hit === "menu" || hit === "help")) { name = hit; break; }
+    }
   }
   return { name, args: (m[3] || "").trim() };
 }
@@ -5598,7 +5608,11 @@ async function handleGroup(env, msg) {
   const cmd = msg.text ? parseCommand(pc ? "/" + pc.name + (pc.args ? " " + pc.args : "") : msg.text) : null;
 
   if (cmd) {
-    const fn = COMMANDS[cmd.name];
+    let fn = COMMANDS[cmd.name];
+    if (!fn) { // آخر محاولة: طابق الاسم بعد توحيد الحروف وشيل الشرطات
+      const k = Object.keys(COMMANDS).find((x) => normAr(x).replace(/_/g, "") === normAr(cmd.name).replace(/_/g, ""));
+      if (k) { cmd.name = k; fn = COMMANDS[k]; }
+    }
     if (fn) return fn(env, msg, cmd.args);
     if (cmd.name === "start" || cmd.name === "menu") return cmdMenu(env, msg);
     if (cmd.name === "help") {
