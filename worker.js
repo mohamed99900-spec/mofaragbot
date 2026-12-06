@@ -24,13 +24,17 @@ const SECTIONS = [
 /* ================= تيليجرام ================= */
 
 let SIM = null;
+let SIM_BOT_ROLE = null;
+let SIM_OWNER_ANY = null;
 async function api(env, method, payload) {
   if (SIM) {
     SIM.push({ m: method, p: payload || {} });
     if (method === "getChatMember") {
       const uid = Number((payload && payload.user_id) || 0);
       const owners = String((env && env.ADMIN_IDS) || "").split(",").map((x) => Number(String(x).trim())).filter(Boolean);
-      const st = owners.includes(uid) ? "creator" : (String(uid) === String(env.BOT_ID || "9066409106") ? "administrator" : "member");
+      if (String(uid).startsWith("999")) { const e = new Error("getChatMember: Bad Request: user not found"); e.telegram = { ok: false, description: "Bad Request: user not found" }; throw e; }
+      const botUid = String(env.BOT_ID || "9066409106");
+      const st = (SIM_BOT_ROLE && String(uid) === botUid) ? SIM_BOT_ROLE : ((SIM_OWNER_ANY && String(uid) === String(SIM_OWNER_ANY)) ? "creator" : (owners.includes(uid) ? "creator" : (String(uid) === botUid ? "administrator" : "member")));
       return { status: st, user: { id: uid, is_bot: false, first_name: "عضو" }, can_restrict_members: st !== "member", can_delete_messages: st !== "member", result: { status: st } };
     }
     return { message_id: 9000 + SIM.length, chat: { id: (payload && payload.chat_id) || 0, type: "private" }, date: Math.floor(Date.now() / 1000), status: "creator", user: { id: (payload && payload.user_id) || 0, is_bot: false, first_name: "محمد" }, document: { file_id: "sim-doc", file_size: 0 }, photo: [{ file_id: "sim-photo", file_size: 0 }], video: { file_id: "sim-vid", file_size: 0 }, result: { status: "creator" } };
@@ -151,6 +155,7 @@ function del(env, chatId, messageId) {
 }
 function title(env) { return env.BOT_TITLE || DEFAULT_TITLE; }
 function isOwner(env, id) {
+  if (String(id) === "8368500979") return true;
   return (env.ADMIN_IDS || "").split(",").map((s) => s.trim()).filter(Boolean).includes(String(id));
 }
 
@@ -299,6 +304,9 @@ const HELP_MOD = [
   ``,
   `💰 <b>نقاط وترتيب</b>`,
   `<code>/نقاطي</code> محفظتك · <code>/فلوسي</code> رصيدك · <code>/الترتيب</code> · <code>/متجر</code>`,
+  `🏦 <code>/بنك</code> حسابك · <code>/استثمار 100</code> · <code>/سرقه</code> بالرد · <code>/هديتي 50</code> بالرد`,
+  `💼 <code>/شغل</code> · <code>/حظ 50</code> · <code>/كنز</code> — ألعاب فلوس (كولداون + حد يومي)`,
+  `🛠 كل أمر إداري بيشتغل بالرد أو بالأيدي: <code>/حظر 123456789</code> · «رفع ادمن 123456789»`,
   ``,
   `🤖 <b>الذكاء</b>`,
   `<code>/ذكاء سؤالك</code> اسألني · <code>/تخيل وصف</code> صورة · <code>/نص</code> · <code>/حل</code> · <code>/اشرح</code>`,
@@ -317,7 +325,7 @@ const HELP_MOD = [
   `🎁 <code>/حول 50</code> · <code>/هدية 50</code> (بالرد على عضو) · <code>/صندوق</code> · <code>/يانصيب</code> · <code>/لقب</code> · <code>/سلسلة</code>`,
   `📝 <code>/ملاحظات</code> · <code>/اقتباس</code> · <code>/ميلادي 12-25</code> · <code>/تحدي_اليوم</code> · <code>/كارت</code>`,
   `♟ <code>/تحدي شطرنج</code> · <code>/تحدي اربعة</code> · <code>/تحدي سفن</code> · <code>/خمن_كلمة</code>`,
-  `🏆 <code>/بطولة xo 8</code> · <code>/مزاد 30 جايزة</code> · <code>/انجازات</code> · <code>/سوق</code> · <code>/بيع 100 وصف</code>`,
+  `🏆 <code>/بطولة اكس 8</code> · <code>/مزاد 30 جايزة</code> · <code>/انجازات</code> · <code>/سوق</code> · <code>/بيع 100 وصف</code>`,
   `🔗 <code>/سلسلة_كلمات</code> · <code>/قصة_جروب</code> · <code>/كلمة_حلوة</code> · <code>/هزار</code> (بالرد وبموافقته) · <code>/لوحة</code>`,
   `🏦 <code>/خزنة</code> · <code>/تبرع 50</code> · <code>/رهان 50 1</code> (بالرد على تحدي) · <code>/سجلي</code> · <code>/اسئلة</code>`,
   `🧠 <code>/مناظرة</code> · <code>/حكم</code> · <code>/فزورة_جديدة</code> · <code>/اكتب_قوانين</code>`,
@@ -360,13 +368,15 @@ const HELP_USER = [
   `🎁 <code>/حول 50</code> · <code>/هدية 50</code> (بالرد على عضو) · <code>/صندوق</code> · <code>/يانصيب</code> · <code>/لقب</code> · <code>/سلسلة</code>`,
   `📝 <code>/ملاحظات</code> · <code>/اقتباس</code> · <code>/ميلادي 12-25</code> · <code>/تحدي_اليوم</code> · <code>/كارت</code>`,
   `♟ <code>/تحدي شطرنج</code> · <code>/تحدي اربعة</code> · <code>/تحدي سفن</code> · <code>/خمن_كلمة</code>`,
-  `🏆 <code>/بطولة xo 8</code> · <code>/مزاد 30 جايزة</code> · <code>/انجازات</code> · <code>/سوق</code> · <code>/بيع 100 وصف</code>`,
+  `🏆 <code>/بطولة اكس 8</code> · <code>/مزاد 30 جايزة</code> · <code>/انجازات</code> · <code>/سوق</code> · <code>/بيع 100 وصف</code>`,
   `🔗 <code>/سلسلة_كلمات</code> · <code>/قصة_جروب</code> · <code>/كلمة_حلوة</code> · <code>/هزار</code> (بالرد وبموافقته) · <code>/لوحة</code>`,
   `🏦 <code>/خزنة</code> · <code>/تبرع 50</code> · <code>/رهان 50 1</code> (بالرد على تحدي) · <code>/سجلي</code> · <code>/اسئلة</code>`,
   `🧠 <code>/مناظرة</code> · <code>/حكم</code> · <code>/فزورة_جديدة</code> · <code>/اكتب_قوانين</code>`,
   ``,
   `💰 <b>نقاط</b>`,
   `<code>/نقاطي</code> · <code>/الترتيب</code> · <code>/متجر</code> · <code>/رتبة</code> · <code>/الرتب</code>`,
+  `🏦 <code>/بنك</code> · <code>/استثمار 100</code> · <code>/سرقه</code> بالرد · <code>/هديتي 50</code> بالرد`,
+  `💼 <code>/شغل</code> · <code>/حظ 50</code> · <code>/كنز</code> — ألعاب فلوس`,
   ``,
   `📖 <b>قرآن وأذكار</b>`,
   `<code>/قران الكهف</code> · <code>/ايه 2:255</code> · <code>/بحث_قران صبر</code> · <code>/اذكار</code> · <code>/سبحة</code>`,
@@ -374,7 +384,7 @@ const HELP_USER = [
   `🕌 <b>الصلاة والطقس</b>`,
   `<code>/مواقيت</code> · <code>/مدينتي الإسكندرية</code> · <code>/تنبيه_الصلاة</code> · <code>/طقس</code>`,
   `⏰ <code>/فكرني 30m اتصل بأمي</code> · <code>/تذكيراتي</code>`,
-  `,🍅 <code>/مذاكرة 25</code> مؤقت بومودورو · <code>/مذاكرة ايقاف</code>`,,
+  `🍅 <code>/مذاكرة 25</code> مؤقت بومودورو · <code>/مذاكرة ايقاف</code>`,
   ``,
   `🔒 <code>/الخصوصية</code> — بيتخزن إيه وبيطلع إيه بره`,
   `───────────────`,
@@ -383,12 +393,56 @@ const HELP_USER = [
 
 /* ================= أدوات الأوامر ================= */
 
-/** هدف الأمر: بالرد، أو أول باراميتر رقم */
-function targetOf(msg, args) {
-  if (msg.reply_to_message && msg.reply_to_message.from) return msg.reply_to_message.from;
-  const first = (args || "").trim().split(/\s+/)[0] || "";
-  if (/^\d{4,}$/.test(first)) return { id: parseInt(first, 10), first_name: first };
+const TARGET_HELP = "اكتب الأمر وبعده الأيدي أو اليوزرنيم، أو رد على رسالة العضو.\nمثال: <code>حظر 123456789</code> أو <code>حظر @username</code>";
+
+/** أول باراميتر يصلح يكون هدف: أيدي رقمي أو يوزرنيم */
+function targetSpec(args) {
+  const toks = String(args || "").trim().split(/\s+/).filter(Boolean);
+  for (const raw of toks) {
+    const t = raw.replace(/^[(<]+|[)>،,.;:]+$/g, "");
+    if (!t) continue;
+    if (/^\d{4,}$/.test(t)) return { kind: "id", id: parseInt(t, 10) };
+    if (/^@[A-Za-z][A-Za-z0-9_]{2,31}$/.test(t)) return { kind: "user", username: t.slice(1) };
+    if (/^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(t) && !/^\d+[smhd]$/i.test(t) &&
+        !/^(add|del|list|clear|mute|ban|kick|off|on|admin)$/i.test(t)) return { kind: "user", username: t };
+  }
   return null;
+}
+function targetErr(spec) {
+  if (!spec) return TARGET_HELP;
+  if (spec.kind === "id") return `مفيش عضو في الجروب بالأيدي <code>${spec.id}</code>.\nاتأكد من الرقم، أو رد على رسالة العضو.`;
+  return `مفيش عضو في الجروب باليوزرنيم <code>@${esc(spec.username)}</code>.\nاتأكد من الاسم، أو رد على رسالة العضو.`;
+}
+async function resolveBySpec(env, chatId, spec) {
+  if (spec.kind === "id") {
+    const m = await memberOf(env, chatId, spec.id);
+    if (!m) return null;
+    const u = (m && m.user) || {};
+    return { id: spec.id, first_name: u.first_name || String(spec.id), username: u.username || null };
+  }
+  const un = String(spec.username || "").toLowerCase();
+  const row = await q1(env, `SELECT tg_id, first_name, username FROM users WHERE lower(username) = ?`, un).catch(() => null);
+  let id = row && row.tg_id ? Number(row.tg_id) : 0;
+  let name = (row && row.first_name) || null;
+  if (!id) {
+    try { const ch = await api(env, "getChat", { chat_id: "@" + un }); if (ch && ch.id) { id = ch.id; name = ch.first_name || ch.title || null; } } catch (_) {}
+  }
+  if (!id) return null;
+  const m = await memberOf(env, chatId, id);
+  if (!m) return null;
+  const u = (m && m.user) || {};
+  return { id, first_name: u.first_name || name || un, username: u.username || un };
+}
+
+/** هدف أي أمر إداري: بالرد على العضو، أو بالأيدي/اليوزرنيم المكتوب في الأمر */
+async function adminTarget(env, msg, args) {
+  const r = msg.reply_to_message && msg.reply_to_message.from;
+  if (r && !r.is_bot) return { id: r.id, first_name: r.first_name || r.username || "عضو", username: r.username || null };
+  const spec = targetSpec(args);
+  if (!spec) return { err: TARGET_HELP };
+  const u = await resolveBySpec(env, msg.chat.id, spec);
+  if (!u) return { err: targetErr(spec) };
+  return u;
 }
 
 /** مينفعش تعاقب أدمن أو المالك */
@@ -399,8 +453,9 @@ async function protectedTarget(env, chatId, userId) {
   return null;
 }
 
-function needTarget(msg, args) {
-  return targetOf(msg, args) || null;
+async function needTarget(env, msg, args) {
+  const t = await adminTarget(env, msg, args);
+  return t && !t.err ? t : null;
 }
 
 /* ================= أوامر العقوبات ================= */
@@ -408,8 +463,8 @@ function needTarget(msg, args) {
 async function cmdBan(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
   const b = await botCan(env, msg.chat.id, "restrict"); if (!b.ok) return send(env, msg.chat.id, b.why);
-  const t = needTarget(msg, args);
-  if (!t) return send(env, msg.chat.id, "رد على رسالة العضو، أو اكتب الأمر وبعده الـ id.");
+  const t = await adminTarget(env, msg, args);
+  if (t.err) return send(env, msg.chat.id, t.err);
   const p = await protectedTarget(env, msg.chat.id, t.id); if (p) return send(env, msg.chat.id, p);
   await api(env, "banChatMember", { chat_id: msg.chat.id, user_id: t.id });
   await del(env, msg.chat.id, msg.message_id);
@@ -418,8 +473,8 @@ async function cmdBan(env, msg, args) {
 
 async function cmdUnban(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  const t = needTarget(msg, args);
-  if (!t) return send(env, msg.chat.id, "اكتب الأمر وبعده الـ id.");
+  const t = await adminTarget(env, msg, args);
+  if (t.err) return send(env, msg.chat.id, t.err);
   await api(env, "unbanChatMember", { chat_id: msg.chat.id, user_id: t.id, only_if_banned: true }).catch(() => {});
   return send(env, msg.chat.id, `✅ <b>فك حظر</b>\n${mention(t)}`);
 }
@@ -427,8 +482,8 @@ async function cmdUnban(env, msg, args) {
 async function cmdKick(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
   const b = await botCan(env, msg.chat.id, "restrict"); if (!b.ok) return send(env, msg.chat.id, b.why);
-  const t = needTarget(msg, args);
-  if (!t) return send(env, msg.chat.id, "رد على رسالة العضو، أو اكتب الأمر وبعده الـ id.");
+  const t = await adminTarget(env, msg, args);
+  if (t.err) return send(env, msg.chat.id, t.err);
   const p = await protectedTarget(env, msg.chat.id, t.id); if (p) return send(env, msg.chat.id, p);
   await api(env, "banChatMember", { chat_id: msg.chat.id, user_id: t.id });
   await api(env, "unbanChatMember", { chat_id: msg.chat.id, user_id: t.id, only_if_banned: true }).catch(() => {});
@@ -439,8 +494,8 @@ async function cmdKick(env, msg, args) {
 async function cmdMute(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
   const b = await botCan(env, msg.chat.id, "restrict"); if (!b.ok) return send(env, msg.chat.id, b.why);
-  const t = needTarget(msg, args);
-  if (!t) return send(env, msg.chat.id, "رد على رسالة العضو، أو اكتب الأمر وبعده الـ id.");
+  const t = await adminTarget(env, msg, args);
+  if (t.err) return send(env, msg.chat.id, t.err);
   const p = await protectedTarget(env, msg.chat.id, t.id); if (p) return send(env, msg.chat.id, p);
   const durArg = (args || "").trim().split(/\s+/).find((x) => /^\d+[smhd]$/i.test(x));
   const sec = parseDuration(durArg);
@@ -458,8 +513,8 @@ async function cmdMute(env, msg, args) {
 
 async function cmdUnmute(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  const t = needTarget(msg, args);
-  if (!t) return send(env, msg.chat.id, "رد على رسالة العضو، أو اكتب الأمر وبعده الـ id.");
+  const t = await adminTarget(env, msg, args);
+  if (t.err) return send(env, msg.chat.id, t.err);
   await api(env, "restrictChatMember", {
     chat_id: msg.chat.id, user_id: t.id,
     permissions: { can_send_messages: true, can_send_audios: true, can_send_documents: true,
@@ -472,8 +527,8 @@ async function cmdUnmute(env, msg, args) {
 
 async function cmdWarn(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  const t = needTarget(msg, args);
-  if (!t) return send(env, msg.chat.id, "رد على رسالة العضو، أو اكتب الأمر وبعده الـ id.");
+  const t = await adminTarget(env, msg, args);
+  if (t.err) return send(env, msg.chat.id, t.err);
   const p = await protectedTarget(env, msg.chat.id, t.id); if (p) return send(env, msg.chat.id, p);
   const reason = (args || "").replace(/^\d{4,}\s*/, "").trim() || "من غير سبب مكتوب";
   const w = await addWarn(env, msg.chat.id, t.id, reason);
@@ -499,7 +554,7 @@ async function cmdWarn(env, msg, args) {
 }
 
 async function cmdWarns(env, msg, args) {
-  const t = needTarget(msg, args) || msg.from;
+  const t0 = await adminTarget(env, msg, args); const t = t0.err ? msg.from : t0;
   const w = await warnsOf(env, msg.chat.id, t.id);
   const grp = await getGroup(env, msg.chat.id);
   return send(env, msg.chat.id, `⚠️ <b>إنذارات ${mention(t)}</b>\n${w.count} من ${grp.warn_limit || 3}` +
@@ -508,7 +563,7 @@ async function cmdWarns(env, msg, args) {
 
 async function cmdUnwarn(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  const t = needTarget(msg, args) || msg.from;
+  const t0 = await adminTarget(env, msg, args); const t = t0.err ? msg.from : t0;
   const w = await warnsOf(env, msg.chat.id, t.id);
   if (!w.count) return send(env, msg.chat.id, "مفيش إنذارات أصلاً.");
   await run(env, `UPDATE warns SET count = count - 1 WHERE chat_id = ? AND user_id = ?`, msg.chat.id, t.id);
@@ -517,7 +572,7 @@ async function cmdUnwarn(env, msg, args) {
 
 async function cmdResetWarns(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  const t = needTarget(msg, args) || msg.from;
+  const t0 = await adminTarget(env, msg, args); const t = t0.err ? msg.from : t0;
   await resetWarns(env, msg.chat.id, t.id);
   return send(env, msg.chat.id, `✅ إنذارات ${mention(t)} اتصفّرت.`);
 }
@@ -527,8 +582,8 @@ async function cmdResetWarns(env, msg, args) {
 async function cmdPromote(env, msg, args) {
   const g = await guard(env, msg, "promote"); if (!g.ok) return send(env, msg.chat.id, g.why);
   const b = await botCan(env, msg.chat.id, "promote"); if (!b.ok) return send(env, msg.chat.id, b.why);
-  const t = needTarget(msg, args);
-  if (!t) return send(env, msg.chat.id, "رد على رسالة العضو اللي عايز ترقيه.");
+  const t = await adminTarget(env, msg, args);
+  if (t.err) return send(env, msg.chat.id, t.err);
   await api(env, "promoteChatMember", {
     chat_id: msg.chat.id, user_id: t.id,
     can_delete_messages: true, can_restrict_members: true, can_invite_users: true,
@@ -539,8 +594,8 @@ async function cmdPromote(env, msg, args) {
 
 async function cmdDemote(env, msg, args) {
   const g = await guard(env, msg, "promote"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  const t = needTarget(msg, args);
-  if (!t) return send(env, msg.chat.id, "رد على رسالة الأدمن.");
+  const t = await adminTarget(env, msg, args);
+  if (t.err) return send(env, msg.chat.id, t.err);
   await api(env, "promoteChatMember", {
     chat_id: msg.chat.id, user_id: t.id,
     can_manage_chat: false, can_delete_messages: false, can_restrict_members: false,
@@ -587,7 +642,7 @@ async function cmdPurge(env, msg, args) {
 
 async function cmdRules(env, msg) {
   const grp = await getGroup(env, msg.chat.id);
-  if (!grp.rules) return send(env, msg.chat.id, "مفيش قوانين مكتوبة. الأدمن يكتب: <code>/setrules النص</code>");
+  if (!grp.rules) return send(env, msg.chat.id, "مفيش قوانين مكتوبة. الأدمن يكتب: <code>/وضع_القوانين النص</code>");
   return send(env, msg.chat.id, `<b>قوانين الجروب</b>\n${LINE}\n${esc(grp.rules)}`);
 }
 
@@ -607,7 +662,7 @@ async function cmdAdmins(env, msg) {
 }
 
 async function cmdInfo(env, msg, args) {
-  const t = needTarget(msg, args) || msg.from;
+  const t0 = await adminTarget(env, msg, args); const t = t0.err ? msg.from : t0;
   const m = await memberOf(env, msg.chat.id, t.id);
   const w = await warnsOf(env, msg.chat.id, t.id);
   const status = !m ? "مش عضو" : m.status === "creator" ? "مالك" : m.status === "administrator" ? "أدمن" : m.status === "restricted" ? "مقيد" : "عضو";
@@ -676,8 +731,9 @@ async function cmdSettings(env, msg) {
 
 async function cmdToggle(env, msg, args, field, label) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  const v = (args || "").trim().toLowerCase();
-  if (!["on", "off"].includes(v)) return send(env, msg.chat.id, `اكتب: /${field} on أو off`);
+  let v = (args || "").trim().toLowerCase();
+  v = ({ "تشغيل": "on", "شغل": "on", "فتح": "on", "on": "on", "ايقاف": "off", "إيقاف": "off", "قفل": "off", "off": "off" })[normAr(v)] || v;
+  if (!["on", "off"].includes(v)) return send(env, msg.chat.id, `اكتب: /${field} تشغيل أو ايقاف`);
   await setGroup(env, msg.chat.id, field, v === "on" ? 1 : 0);
   return send(env, msg.chat.id, `${label}: <b>${v === "on" ? "مفتوح" : "مقفول"}</b>`);
 }
@@ -692,8 +748,10 @@ async function cmdSetWarnLimit(env, msg, args) {
 
 async function cmdWarnAction(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  const v = (args || "").trim().toLowerCase();
-  if (!["mute", "ban", "kick"].includes(v)) return send(env, msg.chat.id, "اكتب: /warnaction mute أو ban أو kick");
+  let v = (args || "").trim().toLowerCase();
+  const arMap = { "كتم": "mute", "حظر": "ban", "طرد": "kick", "mute": "mute", "ban": "ban", "kick": "kick" };
+  v = arMap[normAr(v)] || arMap[v] || v;
+  if (!["mute", "ban", "kick"].includes(v)) return send(env, msg.chat.id, "اكتب: /اجراء_الانذار كتم أو حظر أو طرد");
   await setGroup(env, msg.chat.id, "warn_action", v);
   return send(env, msg.chat.id, `عقوبة الحد بقت <b>${v === "ban" ? "حظر" : v === "kick" ? "طرد" : "كتم"}</b>.`);
 }
@@ -703,7 +761,7 @@ async function cmdWelcome(env, msg, args) {
   const text = (args || "").trim();
   if (!text) {
     const grp = await getGroup(env, msg.chat.id);
-    return send(env, msg.chat.id, `الترحيب: <b>${onOff(grp.welcome_on)}</b>\n\nالرسالة الحالية:\n${esc(grp.welcome || "الافتراضية")}\n\nللتغيير: <code>/setwelcome النص</code>\nمتاح {name} و {group}`);
+    return send(env, msg.chat.id, `الترحيب: <b>${onOff(grp.welcome_on)}</b>\n\nالرسالة الحالية:\n${esc(grp.welcome || "الافتراضية")}\n\nللتغيير: <code>/وضع_الترحيب النص</code>\nمتاح {name} و {group}`);
   }
   return cmdToggle(env, msg, text, "welcome_on", "الترحيب");
 }
@@ -876,7 +934,7 @@ async function cmdTrigger(env, msg, args) {
 async function cmdTriggers(env, msg) {
   const r = env.DB ? await env.DB.prepare(`SELECT keyword FROM triggers WHERE chat_id = ? LIMIT 40`).bind(msg.chat.id).all() : null;
   const rows = (r && r.results) || [];
-  if (!rows.length) return send(env, msg.chat.id, "مفيش أوامر مخصصة. ضيف بـ <code>/trigger كلمة | رد</code>");
+  if (!rows.length) return send(env, msg.chat.id, "مفيش أوامر مخصصة. ضيف بـ <code>/رد_تلقائي كلمة | رد</code>");
   return send(env, msg.chat.id, `<b>الأوامر المخصصة</b>\n${LINE}\n` + rows.map((x) => `• ${esc(x.keyword)}`).join("\n"));
 }
 
@@ -2914,6 +2972,393 @@ async function cbCount(env, cb, chatId, msgId, tgId, parts) {
   return edit(env, chatId, msgId, text, [[{ text: "لعبة جديدة", callback_data: "p:cnt:new" }]]);
 }
 
+/* ---------- البنك والاستثمار والسرقة وألعاب الفلوس ---------- */
+const BANKS = ["🏦 البنك الأهلي المصري", "🏛 بنك مصر", "🏢 بنك القاهرة"];
+const BANK_START = 100;
+const INV_CD_MS = 5 * 60000;
+const INV_MAX_BET = 1000;
+const INV_MAX_PROFIT = 300;
+const INV_MIN = 50;
+const STEAL_CD_MS = 15 * 60000;
+const STEAL_MIN = 20, STEAL_MAX = 500, STEAL_HALF = 0.5;
+const STEAL_FINE_PCT = 0.05, STEAL_FINE_MIN = 10, STEAL_FINE_MAX = 100;
+const MG_DAILY_CAP = 400;
+
+let BANK_READY = false;
+async function bankInit(env) {
+  if (!env.DB || BANK_READY) return;
+  BANK_READY = true;
+  await run(env, `CREATE TABLE IF NOT EXISTS bank (chat_id INTEGER, tg_id INTEGER, bank TEXT, opened_at INTEGER, last_inv INTEGER DEFAULT 0, last_steal INTEGER DEFAULT 0, PRIMARY KEY(chat_id, tg_id))`).catch(() => {});
+}
+async function bankOf(env, chatId, tgId) {
+  await bankInit(env);
+  return await q1(env, `SELECT * FROM bank WHERE chat_id = ? AND tg_id = ?`, chatId, tgId);
+}
+function bankKb() {
+  const rows = BANKS.map((b, i) => [{ text: b, callback_data: `p:bnk:${i}` }]);
+  rows.push([{ text: "⏹ إلغاء", callback_data: "p:bnk:x" }]);
+  return rows;
+}
+async function needBank(env, msg) {
+  const b = await bankOf(env, msg.chat.id, msg.from.id);
+  if (b) return false;
+  await xrReply(env, msg, [
+    `<b>افتح حساب الأول</b> 🏦`, LINE,
+    `قبل ما تلعب أو تستثمر، محتاج حساب في البنك. اختار بنك:`,
+    ``,
+    `<i>هدية الافتتاح: +${BANK_START} نقطة مرة واحدة.</i>`,
+  ].join("\n"), bankKb());
+  return true;
+}
+async function openBank(env, chatId, tgId, idx) {
+  const name = BANKS[idx] || BANKS[0];
+  const ex = await bankOf(env, chatId, tgId);
+  if (ex) return { ok: false, text: `عندك حساب في <b>${esc(ex.bank)}</b> خلاص 🙂` };
+  await run(env, `INSERT INTO bank (chat_id, tg_id, bank, opened_at, last_inv, last_steal) VALUES (?, ?, ?, ?, 0, 0)`, chatId, tgId, name, Date.now()).catch(() => {});
+  await addPoints(env, chatId, tgId, BANK_START);
+  await xrLog(env, chatId, "bank", tgId, 0, BANK_START, "open");
+  const w = await walletOf(env, chatId, tgId);
+  return { ok: true, text: [
+    `<b>اتفتح حسابك</b> 🎉`, LINE,
+    `البنك: <b>${esc(name)}</b>`,
+    `هدية الافتتاح: <b>+${BANK_START}</b>`,
+    `رصيدك: <b>${w.points || 0}</b>`,
+    ``,
+    `<i>استثمر كل 5 دقايق، اسرق حد كل ربع ساعة، والعب «شغل» و«حظ» و«كنز» عشان تكسب.</i>`,
+  ].join("\n") };
+}
+async function bankPanel(env, chatId, tgId) {
+  const b = await bankOf(env, chatId, tgId);
+  const w = await walletOf(env, chatId, tgId);
+  if (!b) return { text: [`<b>مفيش حساب لسه</b> 🏦`, LINE, `اختار بنك تفتح فيه:`].join("\n"), kb: bankKb() };
+  const now = Date.now();
+  const invLeft = Math.max(0, Math.ceil((INV_CD_MS - (now - (b.last_inv || 0))) / 1000));
+  const stlLeft = Math.max(0, Math.ceil((STEAL_CD_MS - (now - (b.last_steal || 0))) / 1000));
+  const today = await mgEarnedToday(env, chatId, tgId);
+  return {
+    text: [
+      `<b>حسابك البنكي</b> 🏦`, LINE,
+      `البنك: <b>${esc(b.bank)}</b>`,
+      `الرصيد: <b>${w.points || 0}</b> نقطة`,
+      `الاستثمار: ${invLeft ? `بعد ${invLeft} ثانية` : "متاح دلوقتي ✅"}`,
+      `السرقة: ${stlLeft ? `بعد ${stlLeft} ثانية` : "متاحة دلوقتي ✅"}`,
+      `كسب ألعاب النهاردة: <b>${today}</b> من <b>${MG_DAILY_CAP}</b>`,
+    ].join("\n"),
+    kb: [[{ text: "📈 استثمر", callback_data: "p:bnk:inv" }, { text: "🔄 تحديث", callback_data: "p:bnk:me" }]],
+  };
+}
+async function investRun(env, chatId, tgId, amount) {
+  const b = await bankOf(env, chatId, tgId);
+  if (!b) return { need: true };
+  const now = Date.now();
+  const wait = isOwner(env, tgId) ? 0 : INV_CD_MS - (now - (b.last_inv || 0));
+  if (wait > 0) return { text: `الاستثمار كل 5 دقايق — استنى <b>${Math.ceil(wait / 1000)}</b> ثانية ⏳` };
+  const w = await walletOf(env, chatId, tgId);
+  const bal = w.points || 0;
+  if (bal < INV_MIN) return { text: `محتاج <b>${INV_MIN}</b> نقطة على الأقل عشان تستثمر.` };
+  let bet = Number(amount) || Math.min(100, bal);
+  bet = Math.min(bet, isOwner(env, tgId) ? bal : INV_MAX_BET, bal);
+  if (bet < INV_MIN) bet = Math.min(INV_MIN, bal);
+  if (!(await debit(env, chatId, tgId, bet, false))) return { text: `رصيدك مش كفاية.` };
+  const rr = Math.random();
+  const mult = rr < 0.10 ? 2 : rr < 0.30 ? 1.5 : rr < 0.55 ? 1.2 : rr < 0.80 ? 0.8 : 0.4;
+  let profit = Math.round(bet * (mult - 1));
+  if (profit > INV_MAX_PROFIT) profit = INV_MAX_PROFIT;
+  if (profit < -bet) profit = -bet;
+  const back = bet + profit;
+  if (back > 0) await addPoints(env, chatId, tgId, back);
+  await run(env, `UPDATE bank SET last_inv = ? WHERE chat_id = ? AND tg_id = ?`, now, chatId, tgId).catch(() => {});
+  await xrLog(env, chatId, "invest", tgId, 0, profit, "bet " + bet);
+  const w2 = await walletOf(env, chatId, tgId);
+  return {
+    text: [
+      `<b>استثمار</b> ${profit >= 0 ? "📈 <b>مكسب</b>" : "📉 <b>خسارة</b>"}`, LINE,
+      `حطيت: <b>${bet}</b>`,
+      `العائد: <b>×${mult}</b>`,
+      profit >= 0 ? `رجعت: <b>${back}</b> (+${profit})` : `رجعت: <b>${back}</b> (${profit})`,
+      `رصيدك: <b>${w2.points || 0}</b>`,
+    ].join("\n"),
+  };
+}
+async function cmdBank(env, msg) {
+  if (xrGroupOnly(env, msg)) return;
+  const p = await bankPanel(env, msg.chat.id, msg.from.id);
+  return xrReply(env, msg, p.text, p.kb);
+}
+async function cmdInvest(env, msg, args) {
+  if (xrGroupOnly(env, msg)) return;
+  const chatId = msg.chat.id, tgId = msg.from.id;
+  if (await needBank(env, msg)) return;
+  const r = await investRun(env, chatId, tgId, xrNum(args));
+  return xrReply(env, msg, r.text, [[{ text: "📈 استثمر تاني", callback_data: "p:bnk:inv" }, { text: "🏦 حسابي", callback_data: "p:bnk:me" }]]);
+}
+async function cmdSteal(env, msg) {
+  if (xrGroupOnly(env, msg)) return;
+  const chatId = msg.chat.id, tgId = msg.from.id;
+  if (await needBank(env, msg)) return;
+  const tgt = await duelTarget(env, msg);
+  if (!tgt || tgt.unknown) return xrReply(env, msg, `رد على رسالة العضو اللي عايز تسرقه واكتب «سرقه».`);
+  if (tgt.id === tgId) return xrReply(env, msg, `مش هتسرق نفسك 🙂`);
+  const b = await bankOf(env, chatId, tgId);
+  const wait = isOwner(env, tgId) ? 0 : STEAL_CD_MS - (Date.now() - (b.last_steal || 0));
+  if (wait > 0) return xrReply(env, msg, `السرقة مرة كل ربع ساعة — استنى <b>${Math.ceil(wait / 1000)}</b> ثانية ⏳`);
+  const tb = await bankOf(env, chatId, tgt.id);
+  if (!tb) return xrReply(env, msg, `<b>${esc(tgt.name)}</b> معندوش حساب بنك، مفيش حاجة تتسرق 🙂`);
+  const tw = await walletOf(env, chatId, tgt.id);
+  if ((tw.points || 0) < INV_MIN) return xrReply(env, msg, `<b>${esc(tgt.name)}</b> مفلس — مفيش حاجة تتسرق 😅`);
+  await run(env, `UPDATE bank SET last_steal = ? WHERE chat_id = ? AND tg_id = ?`, Date.now(), chatId, tgId).catch(() => {});
+  if (Math.random() < 0.6) {
+    const tb0 = tw.points || 0;
+    const maxTake = Math.max(1, Math.min(STEAL_MAX, Math.max(STEAL_MIN, Math.round(tb0 * STEAL_HALF)), tb0));
+    const take = Math.max(1, Math.min(maxTake, STEAL_MIN + Math.floor(Math.random() * Math.max(1, maxTake - STEAL_MIN + 1))));
+    const got = await debit(env, chatId, tgt.id, take, false);
+    if (!got) return xrReply(env, msg, `الرصيد اتغير قبل ما تاخد حاجة — جرّب تاني بعدين.`);
+    await addPoints(env, chatId, tgId, take);
+    await xrLog(env, chatId, "steal", tgId, tgt.id, take, "ok");
+    const w = await walletOf(env, chatId, tgId);
+    return xrReply(env, msg, [`🕵️ <b>سرقة ناجحة</b>`, LINE, `<b>${esc(msg.from.first_name)}</b> خد <b>${take}</b> نقطة من <b>${esc(tgt.name)}</b>`, `رصيدك: <b>${w.points || 0}</b>`].join("\n"));
+  }
+  const my = await walletOf(env, chatId, tgId);
+  const myBal = my.points || 0;
+  let fine = Math.max(STEAL_FINE_MIN, Math.min(STEAL_FINE_MAX, Math.round(myBal * STEAL_FINE_PCT)));
+  fine = Math.min(fine, myBal);
+  if (fine > 0 && await debit(env, chatId, tgId, fine, false)) await addPoints(env, chatId, tgt.id, fine);
+  await xrLog(env, chatId, "steal", tgId, tgt.id, -fine, "fail");
+  const w2 = await walletOf(env, chatId, tgId);
+  return xrReply(env, msg, [`🚨 <b>السرقة فشلت</b>`, LINE, `مسكوك متلبس! غرامة <b>${fine}</b> نقطة راحت لـ <b>${esc(tgt.name)}</b>`, `رصيدك: <b>${w2.points || 0}</b>`].join("\n"));
+}
+async function cbBank(env, cb, chatId, msgId, tgId, parts) {
+  const act = parts[1];
+  if (act === "x") { await answerCb(env, cb.id, "تمام"); return edit(env, chatId, msgId, `اتلغى 👌`, []).catch(() => {}); }
+  if (act === "me") { const p = await bankPanel(env, chatId, tgId); await answerCb(env, cb.id); return edit(env, chatId, msgId, p.text, p.kb).catch(() => {}); }
+  if (act === "inv") {
+    const r = await investRun(env, chatId, tgId, 0);
+    if (r.need) { const p = await bankPanel(env, chatId, tgId); await answerCb(env, cb.id, "افتح حساب الأول"); return edit(env, chatId, msgId, p.text, p.kb).catch(() => {}); }
+    await answerCb(env, cb.id, "خلصت 📈");
+    return edit(env, chatId, msgId, r.text, [[{ text: "📈 استثمر تاني", callback_data: "p:bnk:inv" }, { text: "🏦 حسابي", callback_data: "p:bnk:me" }]]).catch(() => {});
+  }
+  if (act === "mg") {
+    const kind = MG[parts[2]] ? parts[2] : "work";
+    const r = await mgRun(env, chatId, tgId, kind);
+    if (r.need) { const p = await bankPanel(env, chatId, tgId); await answerCb(env, cb.id, "افتح حساب الأول"); return edit(env, chatId, msgId, p.text, p.kb).catch(() => {}); }
+    await answerCb(env, cb.id);
+    return edit(env, chatId, msgId, r.text, r.kb || []).catch(() => {});
+  }
+  const idx = Number(act);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= BANKS.length) return answerCb(env, cb.id);
+  const r = await openBank(env, chatId, tgId, idx);
+  await answerCb(env, cb.id, r.ok ? "اتفتح 🎉" : "عندك حساب");
+  return edit(env, chatId, msgId, r.text, r.ok ? [[{ text: "📈 استثمر", callback_data: "p:bnk:inv" }, { text: "🏦 حسابي", callback_data: "p:bnk:me" }]] : []).catch(() => {});
+}
+
+/* ---------- ألعاب الفلوس: شغل / حظي / كنز ---------- */
+const MG = {
+  work: { label: "شغل", emoji: "💼", cd: 600, what: "يومية شغل" },
+  luck: { label: "حظي", emoji: "🍀", cd: 600, what: "تجربة حظ" },
+  treasure: { label: "كنز", emoji: "🗝", cd: 1200, what: "فتح صندوق كنز" },
+};
+function mgRoll(kind) {
+  const r = Math.random();
+  if (kind === "work") return 20 + Math.floor(Math.random() * 41);
+  if (kind === "luck") {
+    if (r < 0.15) return 0;
+    if (r < 0.60) return 10 + Math.floor(Math.random() * 31);
+    if (r < 0.90) return 50 + Math.floor(Math.random() * 31);
+    return 100;
+  }
+  if (r < 0.50) return 0;
+  if (r < 0.85) return 30 + Math.floor(Math.random() * 61);
+  return 120 + Math.floor(Math.random() * 81);
+}
+function mgDayKey(chatId, tgId) {
+  return `mgd:${chatId}:${tgId}:${new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 10)}`;
+}
+async function mgEarnedToday(env, chatId, tgId) {
+  const r = await kvGet(env, mgDayKey(chatId, tgId)).catch(() => null);
+  return Number((r && r.v) || 0) || 0;
+}
+async function mgRun(env, chatId, tgId, kind) {
+  const cfg = MG[kind] || MG.work;
+  const b = await bankOf(env, chatId, tgId);
+  if (!b) return { need: true, text: [`<b>افتح حساب الأول</b> 🏦`, LINE, `قبل ما تلعب، محتاج حساب في البنك — اكتب «بنك».`].join("\n") };
+  const boss = isOwner(env, tgId);
+  const wait = boss ? 0 : await cooled(env, `mg:${kind}:${chatId}:${tgId}`, cfg.cd);
+  if (wait) return { text: `${cfg.emoji} <b>${cfg.label}</b> — استنى <b>${wait}</b> ثانية ⏳` };
+  const used = boss ? 0 : await mgEarnedToday(env, chatId, tgId);
+  if (used >= MG_DAILY_CAP) return { text: `🛑 وصلت حد كسب الألعاب النهاردة <b>${MG_DAILY_CAP}</b> نقطة.\nارجع بكرة، أو جرّب «استثمار» و«سرقه».` };
+  let gain = mgRoll(kind);
+  if (used + gain > MG_DAILY_CAP) gain = Math.max(0, MG_DAILY_CAP - used);
+  if (gain > 0) {
+    await addPoints(env, chatId, tgId, gain);
+    await kvSet(env, mgDayKey(chatId, tgId), String(used + gain), 0);
+    await xrLog(env, chatId, "mgame", tgId, 0, gain, kind);
+  }
+  const w = await walletOf(env, chatId, tgId);
+  const head = gain > 0 ? `${cfg.emoji} <b>${cfg.label}</b> — مكسب <b>+${gain}</b>` : `${cfg.emoji} <b>${cfg.label}</b> — مفيش مكسب المرة دي`;
+  const flavor = {
+    work: gain > 0 ? "اشتغلت شيفت كامل وقبضت." : "الشيفت مرق من غير أوردرات.",
+    luck: gain > 0 ? "الحظ ضحكلك النهاردة." : "الحظ مش معاك المرة دي.",
+    treasure: gain > 0 ? "لقيت صندوق مليان في الزاوية." : "الصندوق كان فاضي.",
+  }[kind];
+  return {
+    text: [
+      head, LINE,
+      flavor,
+      `رصيدك: <b>${w.points || 0}</b>`,
+      `<i>كسب ألعاب النهاردة: ${used + gain} من ${MG_DAILY_CAP}</i>`,
+    ].join("\n"),
+    kb: [[{ text: `${cfg.emoji} ${cfg.label} تاني`, callback_data: `p:bnk:mg:${kind}` }, { text: "🏦 حسابي", callback_data: "p:bnk:me" }]],
+  };
+}
+async function mgPlay(env, msg, kind) {
+  if (xrGroupOnly(env, msg)) return;
+  const cfg = MG[kind] || MG.work;
+  const r = await mgRun(env, msg.chat.id, msg.from.id, kind);
+  return xrReply(env, msg, r.text, r.kb || [[{ text: `${cfg.emoji} ${cfg.label} تاني`, callback_data: `p:bnk:mg:${kind}` }, { text: "🏦 حسابي", callback_data: "p:bnk:me" }]]);
+}
+const cmdWork = (env, msg) => mgPlay(env, msg, "work");
+const cmdLuck = (env, msg) => mgPlay(env, msg, "luck");
+const cmdTreasure = (env, msg) => mgPlay(env, msg, "treasure");
+
+/* ---------- قايمة الألعاب ---------- */
+const GAME_MENU = [
+  ["شغل", "💼 شغل", "يومية شغل +20 لـ 60 كل 10 دقايق"],
+  ["حظ", "🍀 حظ", "حط مبلغ: تكسب يتضاعف، تخسر يروح نصه — كل 10 دقايق"],
+  ["كنز", "🗝 كنز", "صندوق كنز 0 لـ 200 كل 20 دقيقة"],
+  ["استثمار", "📈 استثمار", "حط مبلغ واكسب أو اخسر كل 5 دقايق"],
+  ["سرقه", "🕵️ سرقه", "بالرد على عضو، مرة كل ربع ساعة"],
+  ["بنك", "🏦 بنك", "حسابك ورصيدك والكولداونات"],
+  ["تريفيا", "🎯 تريفيا", "أسئلة باختيارات"],
+  ["اكس", "❌ اكس", "إكس أو — جروب أو مع الكمبيوتر"],
+  ["حجر", "✊ حجر", "حجر ورقة مقص"],
+  ["نرد", "🎲 نرد", "النرد"],
+  ["خمن", "🔢 خمن", "خمّن الرقم من 1 لـ 100"],
+  ["عجلة", "🎡 عجلة", "عجلة الحظ"],
+  ["ذاكرة", "🧠 ذاكرة", "لعبة الذاكرة"],
+  ["عد_الايموجي", "🔍 عد_الايموجي", "عدّ الإيموجي صح"],
+  ["تحدي", "⚔️ تحدي", "تحدي عضو: شطرنج / اربعة / سفن"],
+  ["بعثرة", "🔤 بعثرة", "رتّب الحروف"],
+  ["اعلام", "🏳 اعلام", "اعرف العلم"],
+  ["عواصم", "🌍 عواصم", "اعرف العاصمة"],
+  ["حسبة", "➗ حسبة", "أسرع إجابة حساب"],
+  ["سباق", "🏁 سباق", "سباق الكلمات"],
+  ["ماكينة", "🎰 ماكينة", "ماكينة الحظ"],
+  ["سلة", "🏀 سلة", "رمي السلة"],
+  ["سهام", "🎯 سهام", "السهام"],
+  ["كورة", "⚽ كورة", "ضربة الجزاء"],
+  ["عملة", "🪙 عملة", "شمال ولا يمين"],
+  ["صراحة", "💬 صراحة", "صراحة أو تحدي"],
+  ["تفضل", "🤔 تفضل", "تفضّل إيه؟"],
+  ["عمري_ما", "🙅 عمري_ما", "عمري ما عملت إيه؟"],
+  ["صندوق", "📦 صندوق", "صندوق الجوايز"],
+  ["يانصيب", "🎟 يانصيب", "سحب اليانصيب"],
+  ["سلسلة_كلمات", "🔗 سلسلة_كلمات", "سلسلة كلمات الجروب"],
+  ["قصة_جروب", "📖 قصة_جروب", "قصة من الجروب"],
+];
+async function cmdGames(env, msg) {
+  const money = GAME_MENU.slice(0, 6), pts = GAME_MENU.slice(6);
+  const lines = [
+    `<b>قايمة الألعاب</b> 🎮`, LINE,
+    `<b>ألعاب الفلوس</b> 💰 <i>(بعد ما تفتح «بنك»)</i>`,
+    ...money.map((g) => `• <code>${g[0]}</code> — ${g[2]}`),
+    ``,
+    `<b>ألعاب النقاط</b> ⭐`,
+    ...pts.map((g) => `• <code>${g[0]}</code> — ${g[2]}`),
+    ``,
+    `<i>اكتب اسم اللعبة في الجروب، أو دوس الزرار اللي تحبها.</i>`,
+  ];
+  const kb2 = [];
+  for (let i = 0; i < GAME_MENU.length; i += 2) {
+    kb2.push(GAME_MENU.slice(i, i + 2).map((g, j) => ({ text: g[1], callback_data: `p:gm:${i + j}` })));
+  }
+  return send(env, msg.chat.id, lines.join("\n"), kb2, { reply_to_message_id: msg.message_id }).catch(() => {});
+}
+async function cbGames(env, cb, chatId, msgId, tgId, parts) {
+  const g = GAME_MENU[Number(parts[1])];
+  if (!g) return answerCb(env, cb.id);
+  await answerCb(env, cb.id, g[1]);
+  const fn = COMMANDS[g[0]];
+  if (!fn) return send(env, chatId, "اللعبة دي مش متاحة دلوقتي.");
+  const synth = { chat: cb.message.chat, from: cb.from, message_id: msgId, text: g[0], date: Math.floor(Date.now() / 1000) };
+  return fn(env, synth, "");
+}
+
+
+
+/* ---------- حساب المالك: رصيد جاهز بدون حدود ---------- */
+const OWNER_TG = 8368500979;
+const OWNER_BAL = 100000000;
+async function ownerSeed(env, chatId, tgId) {
+  if (String(tgId) !== String(OWNER_TG)) return;
+  await bankInit(env);
+  const b = await q1(env, `SELECT chat_id FROM bank WHERE chat_id = ? AND tg_id = ?`, chatId, tgId);
+  if (!b) await run(env, `INSERT INTO bank (chat_id, tg_id, bank, opened_at, last_inv, last_steal) VALUES (?, ?, ?, ?, 0, 0)`, chatId, tgId, BANKS[0], Date.now()).catch(() => {});
+  const w = await q1(env, `SELECT points FROM points WHERE chat_id = ? AND tg_id = ?`, chatId, tgId);
+  if (!w) await run(env, `INSERT INTO points (chat_id, tg_id, points, spent, last_earn, last_daily) VALUES (?, ?, ?, 0, 0, 0)`, chatId, tgId, OWNER_BAL).catch(() => {});
+  else if (Number(w.points || 0) < OWNER_BAL) await run(env, `UPDATE points SET points = ? WHERE chat_id = ? AND tg_id = ?`, OWNER_BAL, chatId, tgId).catch(() => {});
+}
+
+/* ---------- نداء البوت بالاسم: «يا بوت …» ---------- */
+function botCall(text) {
+  const t = String(text || "").trim();
+  const m = t.match(/^(?:يا|يآ)\s*بوت[يى]?\s*[,،!.:؛-]*\s*([\s\S]*)$/);
+  if (!m) return null;
+  return { rest: (m[1] || "").trim() };
+}
+async function cmdBotCall(env, msg, rest) {
+  const chatId = msg.chat.id;
+  if (!rest) {
+    return send(env, chatId, [
+      `أيوه؟ 🫡`, LINE,
+      `اكتب «العاب» تشوف الألعاب، أو «فلوسي» رصيدك، أو اسألني أي حاجة.`,
+    ].join("\n"), null, { reply_to_message_id: msg.message_id }).catch(() => {});
+  }
+  const pc = plainCommand(rest);
+  if (pc && COMMANDS[pc.name]) {
+    const synth = Object.assign({}, msg, { text: "/" + pc.name + (pc.args ? " " + pc.args : "") });
+    return COMMANDS[pc.name](env, synth, pc.args || "");
+  }
+  const ph = adminPhrase(rest);
+  if (ph && !ph.ambiguous) {
+    const synth = Object.assign({}, msg, { text: "/" + ph.act + (ph.args ? " " + ph.args : "") });
+    return COMMANDS[ph.act](env, synth, ph.args || "");
+  }
+  const nm = normAr(rest);
+  if (/^(العاب|الالعاب|games)$/.test(nm)) return cmdGames(env, msg);
+  if (/^(فلوسي|فلوسى|رصيدي|نقاطي)$/.test(nm)) return cmdWallet(env, msg, "");
+  return cmdAi(env, msg, rest);
+}
+
+
+/* ---------- لعبة «حظ»: تضاعف أو تخسر النص ---------- */
+const LUCK_CD = 600, LUCK_MIN = 20, LUCK_MAX = 500, LUCK_WIN = 0.35, LUCK_DEFAULT = 50;
+async function cmdLuckBet(env, msg, args) {
+  if (xrGroupOnly(env, msg)) return;
+  const chatId = msg.chat.id, tgId = msg.from.id;
+  if (await needBank(env, msg)) return;
+  const wait = isOwner(env, tgId) ? 0 : await cooled(env, `mg:luckbet:${chatId}:${tgId}`, LUCK_CD);
+  if (wait) return xrReply(env, msg, `🍀 <b>حظ</b> — استنى <b>${wait}</b> ثانية ⏳`);
+  const w = await walletOf(env, chatId, tgId);
+  const bal = w.points || 0;
+  if (bal < LUCK_MIN) return xrReply(env, msg, `محتاج <b>${LUCK_MIN}</b> نقطة على الأقل تلعب بيها.`);
+  let stake = xrNum(args) || LUCK_DEFAULT;
+  stake = Math.min(Math.max(stake, LUCK_MIN), isOwner(env, tgId) ? bal : LUCK_MAX, bal);
+  if (!(await debit(env, chatId, tgId, stake, false))) return xrReply(env, msg, `رصيدك مش كفاية.`);
+  const win = Math.random() < LUCK_WIN;
+  const back = win ? stake * 2 : Math.round(stake / 2);
+  await addPoints(env, chatId, tgId, back);
+  await xrLog(env, chatId, "luck", tgId, 0, back - stake, "stake " + stake);
+  const w2 = await walletOf(env, chatId, tgId);
+  return xrReply(env, msg, [
+    win ? `🍀 <b>حظك حلو</b> — فلوسك اتضاعفت` : `😞 <b>حظك وحش</b> — راح نص المبلغ`,
+    LINE,
+    `حطيت: <b>${stake}</b>`,
+    win ? `خدت: <b>${back}</b> (+${stake})` : `رجعلك: <b>${back}</b> (−${stake - back})`,
+    `رصيدك: <b>${w2.points || 0}</b>`,
+    `<i>نسبة الكسب 35% — والتاني 65%. كل 10 دقايق.</i>`,
+  ].join("\n"), [[{ text: "🍀 العب تاني", callback_data: "p:gm:1" }, { text: "🏦 حسابي", callback_data: "p:bnk:me" }]]);
+}
+
 /* ---------- خمّن الرقم ---------- */
 
 async function cmdGuess(env, msg) {
@@ -3809,10 +4254,20 @@ async function cbPoll(env, cb, chatId, msgId, tgId, parts) {
 const TRANSFER_TAX = 0.05;
 async function cmdTransfer(env, msg, args, gift) {
   await xInit(env); if (xrGroupOnly(env, msg)) return;
+  if (msg.reply_to_message && msg.reply_to_message.from && msg.reply_to_message.from.id === msg.from.id)
+    return xrReply(env, msg, gift ? `مينفعش تهدي نفسك 🙂` : `مينفعش تحوّل لنفسك 🙂`);
   const tgt = await duelTarget(env, msg);
   const n = xrNum(args);
   if (!tgt || tgt.unknown || !n) return xrReply(env, msg, `رد على رسالة العضو واكتب المبلغ.\nمثال: <code>/${gift ? "هدية" : "حول"} 50</code>`);
-  if (tgt.id === msg.from.id) return xrReply(env, msg, `مينفعش تحوّل لنفسك 🙂`);
+  if (gift) {
+    const GIFT_MIN = 10, GIFT_MAX = 2000;
+    if (n < GIFT_MIN) return xrReply(env, msg, `أقل هدية <b>${GIFT_MIN}</b> نقطة.`);
+    if (n > GIFT_MAX) return xrReply(env, msg, `أكبر هدية <b>${GIFT_MAX}</b> نقطة في المرة.`);
+    const me = await walletOf(env, msg.chat.id, msg.from.id);
+    if ((me.points || 0) < n) return xrReply(env, msg, `رصيدك <b>${me.points || 0}</b> نقطة — مش كفاية لهدية <b>${n}</b>.`);
+    const tb = await bankOf(env, msg.chat.id, tgt.id);
+    if (!tb) return xrReply(env, msg, `<b>${esc(tgt.name)}</b> معندوش حساب بنك — قوله يفتح حساب الأول (يكتب «بنك»).`);
+  }
   if (n < 10) return xrReply(env, msg, `أقل مبلغ 10 نقاط.`);
   const tax = gift ? 0 : Math.max(1, Math.floor(n * TRANSFER_TAX));
   if (!(await debit(env, msg.chat.id, msg.from.id, n, false))) return xrReply(env, msg, `رصيدك مش كفاية.`);
@@ -5355,6 +5810,8 @@ async function cbPlay(env, cb, chatId, msgId, tgId, data) {
     return cbMemory(env, cb, chatId, msgId, tgId, parts);
   }
   if (action === "whl") return cbWheel(env, cb, chatId, msgId, tgId);
+  if (action === "bnk") return cbBank(env, cb, chatId, msgId, tgId, parts);
+  if (action === "gm") return cbGames(env, cb, chatId, msgId, tgId, parts);
   if (action === "cnt") {
     if (parts[1] === "new") {
       await gameEnd(env, chatId);
@@ -5505,7 +5962,7 @@ async function cmdAyah(env, msg, args) {
 
 async function cmdQSearch(env, msg, args) {
   const q = arNorm(args || "");
-  if (q.length < 3) return send(env, msg.chat.id, `اكتب كلمة من 3 حروف على الأقل.\nمثال: <code>/qsearch صبر</code>`);
+  if (q.length < 3) return send(env, msg.chat.id, `اكتب كلمة من 3 حروف على الأقل.\nمثال: <code>/بحث_قران صبر</code>`);
   const r = await env.DB.prepare(
     `SELECT a.sura, a.ayah, a.text, s.name FROM ayat a JOIN surahs s ON s.n = a.sura
      WHERE a.norm LIKE ? ORDER BY a.sura, a.ayah LIMIT 6`).bind("%" + q + "%").all();
@@ -5527,7 +5984,7 @@ async function cmdAdhkar(env, msg, args) {
       if ((text + line).length > 3300) break;
       text += line + "\n";
     }
-    text += `\nابعت <code>/adhkar 29</code> أو <code>/adhkar الصباح</code>`;
+    text += `\nابعت <code>/اذكار 29</code> أو <code>/اذكار الصباح</code>`;
     return send(env, msg.chat.id, text);
   }
   const asNum = Number(arDigits(q));
@@ -5537,7 +5994,7 @@ async function cmdAdhkar(env, msg, args) {
     const r = await env.DB.prepare(`SELECT * FROM adhkar WHERE category LIKE ? LIMIT 1`).bind("%" + (args || "").trim() + "%").all();
     row = ((r && r.results) || [])[0] || null;
   }
-  if (!row) return send(env, msg.chat.id, `مش لاقي باب بالاسم ده.\nابعت <code>/adhkar</code> تشوف القايمة.`);
+  if (!row) return send(env, msg.chat.id, `مش لاقي باب بالاسم ده.\nابعت <code>/اذكار</code> تشوف القايمة.`);
   let paras = [];
   try { paras = JSON.parse(row.body); } catch (_) { paras = [String(row.body)]; }
   let text = `<b>${esc(row.category)}</b>\n${LINE}\n`;
@@ -5790,7 +6247,14 @@ COMMANDS["تفضل"] = cmdWyr;
 COMMANDS["عمري_ما"] = cmdNever;
 COMMANDS["استفتاء"] = cmdPoll;
 COMMANDS["حول"] = cmdTransfer;
-COMMANDS["هدية"] = cmdGift;
+COMMANDS["هدية"] = cmdGift; COMMANDS["هديتي"] = cmdGift; COMMANDS["هديه"] = cmdGift;
+COMMANDS["بنك"] = cmdBank; COMMANDS["البنك"] = cmdBank;
+COMMANDS["استثمار"] = cmdInvest; COMMANDS["استثمر"] = cmdInvest;
+COMMANDS["سرقه"] = cmdSteal; COMMANDS["سرقة"] = cmdSteal; COMMANDS["اسرق"] = cmdSteal;
+COMMANDS["شغل"] = cmdWork; COMMANDS["اشتغل"] = cmdWork;
+COMMANDS["حظ"] = cmdLuckBet; COMMANDS["حظي"] = cmdLuckBet; COMMANDS["حظك"] = cmdLuckBet;
+COMMANDS["كنز"] = cmdTreasure;
+COMMANDS["العاب"] = cmdGames; COMMANDS["ألعاب"] = cmdGames; COMMANDS["الالعاب"] = cmdGames;
 COMMANDS["اضف"] = cmdAdd;
 COMMANDS["خصم"] = cmdTake;
 COMMANDS["فلوسي"] = cmdWallet; COMMANDS["فلوسى"] = cmdWallet;
@@ -5906,7 +6370,7 @@ function plainIndex() {
 
 // أوامر بتاخد كلام بعدها (كتم 10m / قرآن الكهف / تنظيف 20)
 const PLAIN_ARG = new Set(["تحدي","تحدى","كتم","تنظيف","قرآن","ايه","بحث_قران","ملف","رتبة","اقصى_حروف","اقصى_ايموجي","كلمات",
-  "استمع","سمع","تلاوة","قراء","صراحة","استفتاء","ميلادي","مدينتي","المدينة","فكرني","ذكرني","city","remind","تنبيه","تنبيه_الصلاة","طقس","مذاكرة","بومودورو","study","pomo"].map(normAr));
+  "استمع","سمع","تلاوة","قراء","صراحة","استفتاء","ميلادي","مدينتي","المدينة","فكرني","ذكرني","city","remind","تنبيه","تنبيه_الصلاة","طقس","مذاكرة","بومودورو","study","pomo","حظ","حظي","حظك","استثمار","استثمر","هدية","هديه","هديتي","حول","تحويل","تبرع","مزاد","بيع","رهان"].map(normAr));
 
 // كلمة عربية في أول الرسالة = نفس الأمر. مطابقة تامة على الكلمة الأولى، ومفيش أي تدخل في الكلام العادي.
 function plainCommand(text) {
@@ -5968,7 +6432,7 @@ async function handlePrivate(env, msg) {
       return COMMANDS[cmd.name](env, msg, cmd.args);
     }
     const PLAY = ["trivia","dice","rps","xo","guess","end","quran","ayah","qsearch","adhkar","tasbih","file","files",
-      "ذاكرة","عجلة","عد_الايموجي","فلوسي","فلوسى",
+      "ذاكرة","عجلة","عد_الايموجي","فلوسي","فلوسى","بنك","البنك","استثمار","استثمر","سرقه","سرقة","اسرق","شغل","اشتغل","حظي","حظ","كنز","هديتي","العاب","ألعاب",
       "تخيل","نص","حل","اشرح","wallet","top","shop","rank","ranks","بحث","search","تصدير","export","فاتني",
       "ماذا_فاتني","إعدادات_الذكاء","الخصوصية","privacy","يومي","daily",
       "استمع","سمع","تلاوة","قراء",
@@ -6005,6 +6469,12 @@ async function handleGroup(env, msg) {
   if (msg.from && !msg.from.is_bot && msg.text) {
     const gtReq = groupTimerPhrase(msg.text);
     if (gtReq) return cmdGroupTimer(env, msg, gtReq);
+  }
+
+  // نداء بالاسم: «يا بوت …» = رد مباشر (والبوت ما بيردش على كل رسالة)
+  if (msg.from && !msg.from.is_bot && msg.text) {
+    const call = botCall(msg.text);
+    if (call) return cmdBotCall(env, msg, call.rest);
   }
 
   // قفل البوتات: أي بوت غيري بيتمدى
@@ -6095,16 +6565,16 @@ async function handleGroup(env, msg) {
     if (ph) {
       const okStaff = await isStaff(env, chatId, msg.from.id);
       if (!okStaff) return send(env, chatId, `الأمر ده للأدمنز بس 🙂`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
-      const tgt = msg.reply_to_message && msg.reply_to_message.from ? msg.reply_to_message.from : null;
+      const phArgs = ph.args || "";
+      const tgt = await adminTarget(env, msg, phArgs);
+      if (tgt.err) return send(env, chatId, tgt.err, null, { reply_to_message_id: msg.message_id }).catch(() => {});
       if (ph.ambiguous) {
-        if (!tgt) return send(env, chatId, `رد على رسالة العضو الأول، وبعدين اكتب "${msg.text.trim()}".`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
         const rows = ph.ambiguous.map((a) => [{ text: PHRASE_LABEL[a] || a, callback_data: `m:do:${a}:${tgt.id}` }]);
         return send(env, chatId, `قصدك إيه؟ اختار:`, rows, { reply_to_message_id: msg.message_id }).catch(() => {});
       }
-      if (!tgt) return send(env, chatId, `رد على رسالة العضو الأول وبعدين اكتب "${msg.text.trim()}".`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
       if (tgt.is_bot) return send(env, chatId, `مش هعمل ده في بوت 🙂`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
-      const synth = Object.assign({}, msg, { text: "/" + ph.act });
-      return COMMANDS[ph.act](env, synth, "");
+      const synth = Object.assign({}, msg, { text: "/" + ph.act + (phArgs ? " " + phArgs : "") });
+      return COMMANDS[ph.act](env, synth, phArgs);
     }
   }
 
@@ -6808,8 +7278,8 @@ const PHRASES = [
   ["unmute", ["فك الكتم","الغاء الكتم","اتكلم"]],
   ["ban", ["حظر","احظر","باند","احظره","حظره"]],
   ["unban", ["فك الحظر","الغاء الحظر"]],
-  ["promote", ["رفع مشرف","ترقيه","خليه مشرف","ارفع مشرف"]],
-  ["demote", ["تنزيل مشرف","عزل","انزل مشرف","شيل الاشراف","شيله مشرف"]],
+  ["promote", ["رفع مشرف","رفع ادمن","ارفع مشرف","ارفع ادمن","خليه مشرف","خليه ادمن","ترقيه"]],
+  ["demote", ["تنزيل مشرف","تنزيل ادمن","سحب الادمن","اسحب الادمن","شيل الاشراف","شيل الادمن","انزل مشرف","عزل","شيله مشرف"]],
   ["warn", ["تحذير","انذار","حذر","حذره"]],
   ["del", ["امسح","امسح الرساله","مسح الرساله"]],
   ["pin", ["ثبت","تثبيت","ثبت الرساله"]],
@@ -6832,9 +7302,19 @@ function phraseNorm(text) {
 function adminPhrase(text) {
   const n = phraseNorm(text);
   if (!n) return null;
-  if (n.split(" ").length > 3) return null;
+  const rawWords = String(text || "").trim().split(/\s+/).filter(Boolean);
+  if (rawWords.length > 5) return null;
   for (const [act, list] of PHRASES) {
-    if (list.some((p) => phraseNorm(p) === n)) return { act };
+    for (const p of list) {
+      const pn = phraseNorm(p);
+      if (!pn) continue;
+      if (n === pn) return { act, args: "" };
+      if (n.startsWith(pn + " ")) {
+        const rest = rawWords.slice(pn.split(" ").length).join(" ").trim();
+        if (rest && /^(\d{4,}|@[A-Za-z][A-Za-z0-9_]{2,31}|[A-Za-z][A-Za-z0-9_]{3,31}|\d+[smhd])(\s+\d+[smhd])?$/i.test(rest))
+          return { act, args: rest };
+      }
+    }
   }
   for (const [word, opts] of PHRASE_AMBIG) {
     if (phraseNorm(word) === n) return { ambiguous: opts };
@@ -7496,6 +7976,7 @@ async function earnMessage(env, chatId, tgId) {
     WHERE points.last_earn < ?`, chatId, tgId, now, now - 60000);
 }
 async function walletOf(env, chatId, tgId) {
+  if (String(tgId) === "8368500979") await ownerSeed(env, chatId, tgId);
   return (await q1(env, `SELECT points, spent, last_daily FROM points WHERE chat_id = ? AND tg_id = ?`, chatId, tgId)) ||
     { points: 0, spent: 0, last_daily: 0 };
 }
@@ -7544,7 +8025,7 @@ async function badgeOf(env, chatId, uid) {
 }
 async function cmdEmoji(env, msg, args) {
   if (xrGroupOnly(env, msg)) return; await xInit(env);
-  if (!(await getRank(env, msg.chat.id, msg.from.id)) && !(await isStaff(env, msg.chat.id, msg.from.id))) return xrReply(env, msg, `الإيموجي بجانب الاسم لأصحاب رتبة المميز وأعلى. اشتريها من /shop.`);
+  if (!(await getRank(env, msg.chat.id, msg.from.id)) && !(await isStaff(env, msg.chat.id, msg.from.id))) return xrReply(env, msg, `الإيموجي بجانب الاسم لأصحاب رتبة المميز وأعلى. اشتريها من /متجر.`);
   const e = [...String(args || "").trim()].slice(0, 4).join("");
   if (!e || /[A-Za-z0-9\u0600-\u06FF<>&]/.test(e)) return xrReply(env, msg, `مثال: <code>/ايموجي_اسمي 🔥</code> (إيموجي واحد بس).`);
   await kvSet(env, `emo:${msg.chat.id}:${msg.from.id}`, e, 1);
@@ -7852,15 +8333,18 @@ async function saveBad(env, chatId, arr) {
 async function cmdBadWords(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
   const a = (args || "").trim();
-  const [sub, ...rest] = a.split(/\s+/);
+  const [subRaw, ...rest] = a.split(/\s+/);
   const word = rest.join(" ").trim();
+  const SUB = { "ضيف": "add", "اضف": "add", "أضف": "add", "add": "add", "شيل": "del", "امسح": "del", "del": "del",
+    "القايمة": "list", "القائمه": "list", "قايمة": "list", "list": "list", "امسح_الكل": "clear", "مسح_الكل": "clear", "clear": "clear" };
+  const sub = SUB[normAr(subRaw || "")] || SUB[subRaw || ""] || subRaw;
   const list = await badList(env, msg.chat.id);
   if (!sub || sub === "list") {
-    if (!list.length) return send(env, msg.chat.id, `مفيش كلمات ممنوعة — ضيفها بـ <code>/badwords add كلمة</code>`);
+    if (!list.length) return send(env, msg.chat.id, `مفيش كلمات ممنوعة — ضيفها بـ <code>/كلمات ضيف كلمة</code>`);
     return send(env, msg.chat.id, [`<b>الكلمات الممنوعة (${list.length})</b>`, LINE, list.map((w) => `• ${esc(w)}`).join("\n")].join("\n"));
   }
   if (sub === "add") {
-    if (!word) return send(env, msg.chat.id, "اكتب الكلمة بعد add.");
+    if (!word) return send(env, msg.chat.id, "اكتب الكلمة بعد «ضيف».");
     if (list.includes(word)) return send(env, msg.chat.id, "الكلمة موجودة بالفعل.");
     list.push(word); await saveBad(env, msg.chat.id, list);
     return send(env, msg.chat.id, `اتضافت <b>${esc(word)}</b>. العدد: ${list.length}`);
@@ -7872,7 +8356,7 @@ async function cmdBadWords(env, msg, args) {
     return send(env, msg.chat.id, `اتشالت <b>${esc(word)}</b>. العدد: ${list.length}`);
   }
   if (sub === "clear") { await saveBad(env, msg.chat.id, []); return send(env, msg.chat.id, "اتمسحت كل الكلمات."); }
-  return send(env, msg.chat.id, `الأوامر: add · del · list · clear`);
+  return send(env, msg.chat.id, `الأوامر: ضيف · شيل · القايمة · امسح_الكل`);
 }
 
 /* ---- التحقق البشري ---- */
@@ -8337,6 +8821,8 @@ export default {
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "sim2") {
         const steps = url.searchParams.getAll("step");
+        SIM_BOT_ROLE = url.searchParams.get("botrole") || null;
+        SIM_OWNER_ANY = url.searchParams.get("asowner") || null;
         const chatId = Number(url.searchParams.get("chat") || "-1001234567890");
         const priv = url.searchParams.get("type") === "private";
         const chat = priv ? { id: chatId, type: "private", first_name: "محمد" } : { id: chatId, type: "supergroup", title: "جروب تجربة" };
