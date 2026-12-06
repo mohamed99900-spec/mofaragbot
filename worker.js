@@ -3032,7 +3032,10 @@ async function duelFinish(env, d, slot, how) {
   else await run(env, `UPDATE duels SET rewarded = 1 WHERE id = ?`, d.id);
   const rec = await duelRecord(env, d.chat_id, d.p1, d.p2);
   lines.push(`السجل بينكم: ${esc(d.p1n)} ${rec.aw} - ${rec.bw} ${esc(d.p2n)}`);
-  for (const u of [d.p1, d.p2]) await achCheck(env, d.chat_id, u).catch(() => {});
+  await touchPerson(env, d.chat_id, { id: d.p1, first_name: d.p1n }).catch(() => {});
+  if (d.p2) await touchPerson(env, d.chat_id, { id: d.p2, first_name: d.p2n }).catch(() => {});
+  await achCheck(env, d.chat_id, d.p1, d.p1n).catch(() => {});
+  if (d.p2) await achCheck(env, d.chat_id, d.p2, d.p2n).catch(() => {});
   await settleBets(env, d, slot).catch(() => {});
   try { const tk = await kvGet(env, "td:" + d.id); if (tk && tk.v) await tourOnDuel(env, d, slot, tk.v); } catch (_) {}
   return { text: lines.join("\n"), kb: [[{ text: "🔁 ريماتش", callback_data: `p:dl:re:${d.id}` }]] };
@@ -3041,6 +3044,7 @@ async function duelFinish(env, d, slot, how) {
 /* ---- الأزرار ---- */
 async function cbDuel(env, cb, chatId, msgId, tgId, parts) {
   await duelInit(env);
+  await touchPerson(env, chatId, cb.from).catch(() => {});
   const act = parts[1];
   if (act === "x") {
     if (String(tgId) !== parts[2]) return answerCb(env, cb.id, "الزر ده لصاحب التحدي");
@@ -3260,7 +3264,9 @@ async function cmdDuels(env, msg) {
   await duelInit(env);
   const chatId = msg.chat.id;
   const rows = await (async () => {
-    try { return (await env.DB.prepare(`SELECT w.tg_id, w.wins, w.played, u.first_name FROM wins w LEFT JOIN users u ON u.tg_id = w.tg_id
+    try { return (await env.DB.prepare(`SELECT w.tg_id, w.wins, w.played, COALESCE(u.first_name, cp.name) AS first_name FROM wins w
+      LEFT JOIN users u ON u.tg_id = w.tg_id
+      LEFT JOIN cpeople cp ON cp.chat_id = w.chat_id AND cp.tg_id = w.tg_id
       WHERE w.chat_id = ? AND w.kind = 'duel' ORDER BY w.wins DESC, w.played ASC LIMIT 10`).bind(chatId).all()).results || []; } catch (_) { return []; }
   })();
   const mine = await q1(env, `SELECT wins, played FROM wins WHERE chat_id = ? AND tg_id = ? AND kind = 'duel'`, chatId, msg.from.id);
@@ -4189,7 +4195,12 @@ async function streakBump(env, chatId, uid) {
 
 /* ================= دفعة 3: ألعاب لوحة، مزاد، بطولات، إنجازات، سوق ================= */
 
-const nameOfUser = async (env, uid) => { const u = await q1(env, `SELECT first_name FROM users WHERE tg_id = ?`, uid); return (u && u.first_name) || "عضو"; };
+const nameOfUser = async (env, uid) => {
+  const u = await q1(env, `SELECT first_name FROM users WHERE tg_id = ?`, uid);
+  if (u && u.first_name) return u.first_name;
+  const c = await q1(env, `SELECT name FROM cpeople WHERE tg_id = ? ORDER BY last_at DESC LIMIT 1`, uid).catch(() => null);
+  return (c && c.name) || "عضو";
+};
 const DXB_KB = (d) => [{ text: "🏳️ انسحاب", callback_data: `p:dl:f:${d.id}` }];
 const rowsOf = (s, w) => { const o = []; for (let i = 0; i < s.length; i += w) o.push(s.slice(i, i + w)); return o; };
 
