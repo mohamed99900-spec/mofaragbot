@@ -2849,6 +2849,19 @@ const duelName = (d, slot) => esc(slot === 1 ? d.p1n : d.p2n);
 // منشن حقيقي: بيوصل إشعار للاعب في الجروب
 const duelMention = (d, slot) => `<a href="tg://user?id=${slot === 1 ? d.p1 : d.p2}">${duelName(d, slot)}</a>`;
 
+// كيبورد اختيار اللعبة — مستخدم في الأمر وفي الأزرار عشان ما يتكررش
+const duelKindKb = (me, who, extra) => {
+  const kb = [
+    [{ text: "❌ إكس أو", callback_data: `p:dl:k:xo:${me}:${who}` }, { text: "✊ حجر ورقة مقص", callback_data: `p:dl:k:rps:${me}:${who}` }],
+    [{ text: "🎲 نرد", callback_data: `p:dl:k:dice:${me}:${who}` }, { text: "🎯 سؤال وجواب", callback_data: `p:dl:k:trv:${me}:${who}` }],
+    [{ text: "🔴 أربعة في صف", callback_data: `p:dl:k:c4:${me}:${who}` }, { text: "🚢 معركة السفن", callback_data: `p:dl:k:ship:${me}:${who}` }],
+    [{ text: "♟ شطرنج", callback_data: `p:dl:k:chess:${me}:${who}` }],
+  ];
+  if (extra) kb.push(extra);
+  kb.push([{ text: "⏹ إلغاء", callback_data: `p:dl:x:${me}` }]);
+  return kb;
+};
+
 async function cmdDuel(env, msg, args) {
   await duelInit(env);
   const chatId = msg.chat.id;
@@ -2868,14 +2881,7 @@ async function cmdDuel(env, msg, args) {
   const kind = duelKindOf(args);
   const who = tgt ? tgt.id : 0;
   if (!kind) {
-    const kb = [
-      [{ text: "❌ إكس أو", callback_data: `p:dl:k:xo:${me.id}:${who}` }, { text: "✊ حجر ورقة مقص", callback_data: `p:dl:k:rps:${me.id}:${who}` }],
-      [{ text: "🎲 نرد", callback_data: `p:dl:k:dice:${me.id}:${who}` }, { text: "🎯 سؤال وجواب", callback_data: `p:dl:k:trv:${me.id}:${who}` }],
-      [{ text: "🔴 أربعة في صف", callback_data: `p:dl:k:c4:${me.id}:${who}` }, { text: "🚢 معركة السفن", callback_data: `p:dl:k:ship:${me.id}:${who}` }],
-      [{ text: "♟ شطرنج", callback_data: `p:dl:k:chess:${me.id}:${who}` }],
-      [{ text: "👥 اختار الخصم من الجروب", callback_data: `p:dl:o:${me.id}` }],
-      [{ text: "⏹ إلغاء", callback_data: `p:dl:x:${me.id}` }],
-    ];
+    const kb = duelKindKb(me.id, who, [{ text: "👥 اختار الخصم من الجروب", callback_data: `p:dl:o:${me.id}` }]);
     return send(env, chatId, `⚔️ <b>تحدي</b>\n${LINE}\n${esc(me.first_name)}، اختار اللعبة${tgt ? ` اللي هتتحدى بيها <b>${esc(tgt.name)}</b>` : " (التحدي مفتوح لأي حد)"}:`,
       kb, { reply_to_message_id: msg.message_id }).catch(() => {});
   }
@@ -3038,7 +3044,10 @@ async function duelFinish(env, d, slot, how) {
   if (d.p2) await achCheck(env, d.chat_id, d.p2, d.p2n).catch(() => {});
   await settleBets(env, d, slot).catch(() => {});
   try { const tk = await kvGet(env, "td:" + d.id); if (tk && tk.v) await tourOnDuel(env, d, slot, tk.v); } catch (_) {}
-  return { text: lines.join("\n"), kb: [[{ text: "🔁 ريماتش", callback_data: `p:dl:re:${d.id}` }]] };
+  return { text: lines.join("\n"), kb: [
+    [{ text: "🔁 ريماتش", callback_data: `p:dl:re:${d.id}` }, { text: "⚔️ تحدي تاني", callback_data: `p:dl:v:${d.id}` }],
+    [{ text: "🏆 ترتيب التحديات", callback_data: "m:c:duels" }],
+  ] };
 }
 
 /* ---- الأزرار ---- */
@@ -3071,13 +3080,7 @@ async function cbDuel(env, cb, chatId, msgId, tgId, parts) {
     let nm = "";
     if (who) { const cp = await q1(env, `SELECT name FROM cpeople WHERE chat_id = ? AND tg_id = ?`, chatId, who).catch(() => null); nm = (cp && cp.name) || ""; }
     await answerCb(env, cb.id);
-    const kb = [
-      [{ text: "❌ إكس أو", callback_data: `p:dl:k:xo:${me}:${who}` }, { text: "✊ حجر ورقة مقص", callback_data: `p:dl:k:rps:${me}:${who}` }],
-      [{ text: "🎲 نرد", callback_data: `p:dl:k:dice:${me}:${who}` }, { text: "🎯 سؤال وجواب", callback_data: `p:dl:k:trv:${me}:${who}` }],
-      [{ text: "🔴 أربعة في صف", callback_data: `p:dl:k:c4:${me}:${who}` }, { text: "🚢 معركة السفن", callback_data: `p:dl:k:ship:${me}:${who}` }],
-      [{ text: "♟ شطرنج", callback_data: `p:dl:k:chess:${me}:${who}` }],
-      [{ text: "⏹ إلغاء", callback_data: `p:dl:x:${me}` }],
-    ];
+    const kb = duelKindKb(me, who);
     return edit(env, chatId, msgId, `⚔️ <b>تحدي</b>\n${LINE}\n${esc(cb.from.first_name || "صاحبي")}، اختار اللعبة${nm ? ` اللي هتتحدى بيها <b>${esc(nm)}</b>` : " (مفتوح لأي حد)"}:`, kb).catch(() => {});
   }
   if (act === "k") { // اختيار اللعبة من صاحب الأمر
@@ -3138,6 +3141,16 @@ async function cbDuel(env, cb, chatId, msgId, tgId, parts) {
       return edit(env, chatId, msgId, v.text, v.kb).catch(() => {});
     }
     return answerCb(env, cb.id);
+  }
+  if (act === "v") { // تحدي تاني بين نفس اللاعبين
+    const sl = duelSlot(d, tgId);
+    if (!sl) return answerCb(env, cb.id, "التحدي ده بين اتنين بس 👀");
+    const other = sl === 1 ? d.p2 : d.p1, nm = sl === 1 ? d.p2n : d.p1n;
+    if (!other) return answerCb(env, cb.id, "مفيش خصم في التحدي ده");
+    if (await duelBusyUser(env, chatId, tgId, d.id)) return answerCb(env, cb.id, "انت في تحدي شغال دلوقتي، كمّله الأول");
+    await answerCb(env, cb.id);
+    return edit(env, chatId, msgId, `⚔️ <b>تحدي</b>\n${LINE}\n${esc(cb.from.first_name || "صاحبي")}، اختار اللعبة اللي هتتحدى بيها <b>${esc(nm || "خصمك")}</b>:`,
+      duelKindKb(tgId, other)).catch(() => {});
   }
   if (d.status !== "active") return answerCb(env, cb.id, "التحدي ده خلص");
   const slot = duelSlot(d, tgId);
