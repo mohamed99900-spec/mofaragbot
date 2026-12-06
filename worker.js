@@ -7761,7 +7761,7 @@ async function nukeWatch(env, chatId, kind) {
   const c = (r && r.c) || 0;
   if (c < 6) return;
   await run(env, `DELETE FROM nukelog WHERE chat_id = ?`, chatId);
-  await api(env, "setChatPermissions", { chat_id: chatId, permissions: { can_send_messages: false } }).catch(() => {});
+  await setGrpPerms(env, chatId, false).catch(() => {});
   await send(env, chatId, [
     `🚨 <b>إنذار تخريب</b>`, LINE,
     `حصلت <b>${c}</b> عمليات طرد أو ترقية في دقيقة واحدة، فقفلت الجروب احتياطي.`,
@@ -7777,17 +7777,14 @@ async function cmdClose(env, msg, args) {
     await setGroup(env, msg.chat.id, "close_at", Date.now() + mins * 60000);
     return send(env, msg.chat.id, `هقفل الجروب بعد <b>${mins}</b> دقيقة.`);
   }
-  await api(env, "setChatPermissions", { chat_id: msg.chat.id, permissions: { can_send_messages: false } }).catch(() => {});
+  await setGrpPerms(env, msg.chat.id, false).catch(() => {});
   await setGroup(env, msg.chat.id, "close_at", 0);
   return send(env, msg.chat.id, `🔒 <b>الجروب مقفول</b> — محدش يكتب غير الأدمنز.`);
 }
 
 async function cmdOpen(env, msg) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  await api(env, "setChatPermissions", { chat_id: msg.chat.id, permissions: {
-    can_send_messages: true, can_send_audios: true, can_send_documents: true, can_send_photos: true,
-    can_send_videos: true, can_send_video_notes: true, can_send_voice_notes: true, can_send_polls: true,
-    can_send_other_messages: true, can_add_web_page_previews: true, can_invite_users: true } }).catch(() => {});
+  await setGrpPerms(env, msg.chat.id, true).catch(() => {});
   await setGroup(env, msg.chat.id, "close_at", 0);
   return send(env, msg.chat.id, `🔓 <b>الجروب اتفتح</b>`);
 }
@@ -7797,8 +7794,25 @@ const OPEN_PERMS = {
   can_send_messages: true, can_send_audios: true, can_send_documents: true, can_send_photos: true,
   can_send_videos: true, can_send_video_notes: true, can_send_voice_notes: true, can_send_polls: true,
   can_send_other_messages: true, can_add_web_page_previews: true, can_invite_users: true,
+  can_change_info: false, can_pin_messages: false,
 };
-const CLOSE_PERMS = { can_send_messages: false };
+// القفل بيمنع الكتابة بس — معاينة/فتح الروابط تفضل شغالة للرسايل القديمة
+const CLOSE_PERMS = {
+  can_send_messages: false, can_send_audios: false, can_send_documents: false, can_send_photos: false,
+  can_send_videos: false, can_send_video_notes: false, can_send_voice_notes: false, can_send_polls: false,
+  can_send_other_messages: false, can_add_web_page_previews: true, can_invite_users: true,
+  can_change_info: false, can_pin_messages: false,
+};
+
+// use_independent_chat_permissions لازم تبقى true، وإلا تيليجرام بيفهم can_add_web_page_previews=true
+// على إنها can_send_messages=true (يعني الجروب هيتفتح بالغلط)
+async function setGrpPerms(env, chatId, open) {
+  return api(env, "setChatPermissions", {
+    chat_id: chatId,
+    permissions: open ? OPEN_PERMS : CLOSE_PERMS,
+    use_independent_chat_permissions: true,
+  });
+}
 
 async function gtInit(env) {
   if (!env.DB) return;
@@ -7871,7 +7885,7 @@ async function cmdGroupTimer(env, msg, req) {
   let errTxt = "";
   // المؤجل: مش بنغيّر حالة الجروب دلوقتي — بنسجّل المؤقت بس
   if (!delayed) {
-    try { await api(env, "setChatPermissions", { chat_id: msg.chat.id, permissions: open ? OPEN_PERMS : CLOSE_PERMS }); }
+    try { await setGrpPerms(env, msg.chat.id, open); }
     catch (e) { errTxt = String((e && e.message) || e).slice(0, 200); }
     if (errTxt) {
       await run(env, `INSERT INTO errors (tg_id, kind, detail) VALUES (?, ?, ?)`, msg.from.id, "grp:timer", errTxt).catch(() => {});
@@ -7916,7 +7930,7 @@ async function grpTimerCron(env) {
     if (!(d && d.meta && d.meta.changes > 0)) continue;
     const open = t.action === "open";
     let errTxt = "";
-    try { await api(env, "setChatPermissions", { chat_id: t.chat_id, permissions: open ? OPEN_PERMS : CLOSE_PERMS }); }
+    try { await setGrpPerms(env, t.chat_id, open); }
     catch (e) { errTxt = String((e && e.message) || e).slice(0, 200); }
     await setGroup(env, t.chat_id, "close_at", 0).catch(() => {});
     if (errTxt) { await run(env, `INSERT INTO errors (tg_id, kind, detail) VALUES (?, ?, ?)`, null, "grp:timer", errTxt).catch(() => {}); continue; }
@@ -7929,7 +7943,7 @@ async function grpTimerCron(env) {
 async function closeSweep(env, chatId, grp) {
   if (!grp || !grp.close_at) return;
   if (Date.now() < grp.close_at) return;
-  await api(env, "setChatPermissions", { chat_id: chatId, permissions: { can_send_messages: false } }).catch(() => {});
+  await setGrpPerms(env, chatId, false).catch(() => {});
   await setGroup(env, chatId, "close_at", 0);
   await send(env, chatId, `🔒 <b>الجروب اتقفل في معاده</b> — افتحه بكلمة فتح.`).catch(() => {});
 }
@@ -8122,10 +8136,21 @@ export default {
           const same = {};
           if (cur) for (const k of keys) if (cur[k] !== undefined) same[k] = cur[k];
           let setRes = null;
-          if (cur) { try { await api(env, "setChatPermissions", { chat_id: g.chat_id, permissions: same }); setRes = "accepted"; } catch (e) { setRes = String((e && e.message) || e).slice(0, 180); } }
+          const indep = url.searchParams.get("indep") === "1";
+          if (cur) { try { await api(env, "setChatPermissions", { chat_id: g.chat_id, permissions: same, use_independent_chat_permissions: indep }); setRes = indep ? "accepted-indep" : "accepted"; } catch (e) { setRes = String((e && e.message) || e).slice(0, 180); } }
           out.push({ chat: g.chat_id, title: String(g.title || "").slice(0, 24), get: got, open: cur ? !!cur.can_send_messages : null, set: setRes });
         }
         return json({ ok: true, groups: out });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "grpperm") {
+        const out = {};
+        for (const open of [false, true]) {
+          SIM = [];
+          try { await setGrpPerms(env, Number(url.searchParams.get("chat") || "-1001234567890"), open); } catch (e) {}
+          const cap = SIM || []; SIM = null;
+          out[open ? "open" : "close"] = cap.map((x) => ({ m: x.m, indep: x.p.use_independent_chat_permissions, perms: x.p.permissions }));
+        }
+        return json({ ok: true, out });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "gtimer") {
         const before = await qa(env, `SELECT chat_id, action, at FROM gtimer ORDER BY at`).catch(() => []);
