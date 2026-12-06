@@ -5413,6 +5413,12 @@ function parseCommand(text) {
   if (!m) return null;
   let name = m[1].toLowerCase();
   if (AR_ALIASES[name]) name = AR_ALIASES[name];
+  // نفس الأمر بأي شكل للهمزة/التاء المربوطة/الياء: /قرآن = /قران
+  if (!COMMANDS[name] && name !== "start" && name !== "menu" && name !== "help") {
+    const n2 = normAr(name);
+    if (AR_ALIASES[n2]) name = AR_ALIASES[n2];
+    else if (COMMANDS[n2]) name = n2;
+  }
   return { name, args: (m[3] || "").trim() };
 }
 
