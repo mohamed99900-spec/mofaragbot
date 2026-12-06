@@ -303,7 +303,7 @@ const HELP_MOD = [
   ``,
   `🎮 <b>ألعاب</b>`,
   `<code>/تريفيا</code> · <code>/اكس</code> · <code>/حجر</code> · <code>/نرد</code> · <code>/خمن</code> · <code>/انهاء</code>`,
-  `⚔️ <code>/تحدي</code> (رد على عضو أو سيبه مفتوح) · <code>/تحديات</code> · <code>/انسحاب</code>`,
+  `⚔️ <code>/تحدي</code> (رد على عضو، أو اكتب اسمه، أو سيبه مفتوح) · <code>/تحديات</code> · <code>/انسحاب</code>`,
   `🧠 <code>/بعثرة</code> · <code>/ايموجي</code> · <code>/اعلام</code> · <code>/عواصم</code> · <code>/حسبة</code> · <code>/سباق</code>`,
   `🎰 <code>/ماكينة</code> · <code>/سلة</code> · <code>/سهام</code> · <code>/كورة</code> · <code>/عملة</code> · <code>/صراحة</code> · <code>/تفضل</code> · <code>/عمري_ما</code>`,
   `📊 <code>/استفتاء سؤال | اختيار | اختيار</code>`,
@@ -345,7 +345,7 @@ const HELP_USER = [
   ``,
   `🎮 <b>ألعاب</b>`,
   `<code>/تريفيا</code> · <code>/اكس</code> · <code>/حجر</code> · <code>/نرد</code> · <code>/خمن</code> · <code>/انهاء</code>`,
-  `⚔️ <code>/تحدي</code> (رد على عضو أو سيبه مفتوح) · <code>/تحديات</code> · <code>/انسحاب</code>`,
+  `⚔️ <code>/تحدي</code> (رد على عضو، أو اكتب اسمه، أو سيبه مفتوح) · <code>/تحديات</code> · <code>/انسحاب</code>`,
   `🧠 <code>/بعثرة</code> · <code>/ايموجي</code> · <code>/اعلام</code> · <code>/عواصم</code> · <code>/حسبة</code> · <code>/سباق</code>`,
   `🎰 <code>/ماكينة</code> · <code>/سلة</code> · <code>/سهام</code> · <code>/كورة</code> · <code>/عملة</code> · <code>/صراحة</code> · <code>/تفضل</code> · <code>/عمري_ما</code>`,
   `📊 <code>/استفتاء سؤال | اختيار | اختيار</code>`,
@@ -2752,6 +2752,7 @@ async function duelInit(env) {
     winner INTEGER, ver INTEGER NOT NULL DEFAULT 0, rewarded INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`).run().catch(() => {});
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS duels_chat ON duels (chat_id, status)`).run().catch(() => {});
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS cpeople (chat_id INTEGER, tg_id INTEGER, name TEXT, last_at INTEGER, PRIMARY KEY(chat_id, tg_id))`).run().catch(() => {});
   DUEL_READY = true;
 }
 function duelKindOf(args) {
@@ -2782,6 +2783,33 @@ async function duelTarget(env, msg) {
     }
   }
   return null;
+}
+// جدول: مين اتكلم في كل جروب (عشان ندور على الأسماء جوه نفس الجروب بس)
+let CP_READY = false;
+async function touchPerson(env, chatId, from) {
+  if (!from || from.is_bot || !env.DB) return;
+  if (!CP_READY) {
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS cpeople (chat_id INTEGER, tg_id INTEGER, name TEXT, last_at INTEGER, PRIMARY KEY(chat_id, tg_id))`).run().catch(() => {});
+    CP_READY = true;
+  }
+  await run(env, `INSERT INTO cpeople (chat_id, tg_id, name, last_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(chat_id, tg_id) DO UPDATE SET name = excluded.name, last_at = excluded.last_at`,
+    chatId, from.id, from.first_name || from.username || "عضو", Date.now());
+}
+
+// لو كتب اسم حد بالعربي من غير رد ولا منشن: بندور عليه في اللي اتكلموا في نفس الجروب
+async function duelNameTarget(env, chatId, args, meId) {
+  const words = String(args || "").split(/\s+/).map(normAr).filter(Boolean).filter((w) => !["تحدي", "تحدى"].includes(w));
+  const rest = words.filter((w) => !duelKindOf(w));
+  if (!rest.length) return null;
+  const nm = rest.join(" ").toLowerCase();
+  const rows = await qa(env, `SELECT tg_id, name FROM cpeople WHERE chat_id = ? AND tg_id != ? AND lower(name) LIKE ?
+    ORDER BY (lower(name) = ?) DESC, last_at DESC LIMIT 4`, chatId, meId, nm + "%", nm).catch(() => []);
+  const hit = (rows || []).filter((r) => r.name);
+  if (!hit.length) return null;
+  if (String(hit[0].name).toLowerCase() === nm) return { id: hit[0].tg_id, name: hit[0].name };
+  if (hit.length === 1) return { id: hit[0].tg_id, name: hit[0].name };
+  return { many: hit.slice(0, 3).map((r) => r.name) };
 }
 const duelId = () => Math.random().toString(36).slice(2, 8);
 function duelParse(row) {
@@ -2828,7 +2856,12 @@ async function cmdDuel(env, msg, args) {
   if (msg.chat.type !== "group" && msg.chat.type !== "supergroup")
     return reply("التحديات بتتلعب جوه الجروب بين عضوين. ضيفني في جروب وجرب <code>/تحدي</code>.");
   const me = msg.from;
-  const tgt = await duelTarget(env, msg);
+  let tgt = await duelTarget(env, msg);
+  if (!tgt) {
+    const nm = await duelNameTarget(env, chatId, args, me.id);
+    if (nm && nm.many) return reply(`في أكتر من واحد اسمه كده: ${nm.many.map((x) => esc(x)).join(" · ")}.\nرد على رسالة اللي عايزه واكتب <code>/تحدي</code>، أو اكتب <code>@اليوزرنيم</code>.`);
+    if (nm) tgt = nm;
+  }
   if (tgt && tgt.unknown) return reply(`مش لاقي ${esc(tgt.unknown)} عندي. خليه يبعت أي رسالة في الجروب الأول، أو رد على رسالته واكتب <code>/تحدي</code>.`);
   if (await duelBusyUser(env, chatId, me.id)) return reply("انت في تحدي شغال دلوقتي. كمّله أو اكتب <code>/انسحاب</code>.");
   if (tgt && await duelBusyUser(env, chatId, tgt.id)) return reply(`${esc(tgt.name)} في تحدي تاني دلوقتي. استنى لما يخلص.`);
@@ -5571,6 +5604,7 @@ async function handlePrivate(env, msg) {
 async function handleGroup(env, msg) {
   const chatId = msg.chat.id;
   const grp = await getGroup(env, chatId);
+  await touchPerson(env, chatId, msg.from).catch(() => {});
 
   // مؤقتات: التحقق البشري والقفل المجدول بيتنفذوا مع أول حركة في الجروب
   await captchaSweep(env, chatId).catch(() => {});
