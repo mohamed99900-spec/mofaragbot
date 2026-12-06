@@ -6029,6 +6029,7 @@ const MENU_SECTIONS = {
     [{ text: "🎲 نرد", callback_data: "m:c:dice" }, { text: "✊ حجر ورقة مقص", callback_data: "m:c:rps" }],
     [{ text: "❌ إكس أو", callback_data: "m:c:xo" }, { text: "⏹ إنهاء اللعبة", callback_data: "m:c:end" }],
     [{ text: "⚔️ تحدي عضو", callback_data: "m:c:duel" }, { text: "🏅 ترتيب التحديات", callback_data: "m:c:duels" }],
+    [{ text: "🏆 بطولة (٤ لاعبين)", callback_data: "m:c:بطولة" }],
   ] },
   points: { title: "النقاط والترتيب", icon: "💰", rows: [
     [{ text: "👛 محفظتي", callback_data: "m:c:wallet" }, { text: "🏆 الترتيب", callback_data: "m:c:top" }],
@@ -6158,7 +6159,7 @@ async function cbMenu(env, cb, chatId, msgId, tgId, parts) {
   }
 
   if (kind === "c") {
-    const ok = ["trivia","guess","dice","rps","xo","duel","duels","end","wallet","top","shop","quran","adhkar","tasbih","files","id",
+    const ok = ["trivia","guess","dice","rps","xo","duel","duels","بطولة","end","wallet","top","shop","quran","adhkar","tasbih","files","id",
       "فاتني","تخيل","تصدير","بحث","salat","remind","weather","study","مواقيت","تذكيراتي","طقس","مذاكرة"];
     if (ok.includes(val)) return runAsCommand(env, cb, chatId, val);
     return;
