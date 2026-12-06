@@ -8,7 +8,7 @@
  */
 
 const VERSION = "2.0.0";
-const DBG_KEY = ""; // المفتاح بيجي من env.DBG_KEY على Cloudflare
+let DBG_KEY = ""; // المفتاح بيجي من env.DBG_KEY على Cloudflare (مش محفوظ في الكود)
 const DEV = "محمد فرج";
 const DEFAULT_TITLE = "𝕸𝖔𝖍𝖆𝖒𝖊𝖉 𝕱𝖆𝖗𝖆𝖌";
 const LINE = "───────────────";
@@ -7658,6 +7658,7 @@ function json(body, status) {
 
 export default {
   async fetch(request, env, ctx) {
+    DBG_KEY = (env && env.DBG_KEY) || DBG_KEY;
     const url = new URL(request.url);
     env.__ctx = ctx;
     env.__origin = url.origin;
