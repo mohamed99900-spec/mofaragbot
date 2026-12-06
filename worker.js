@@ -27,6 +27,12 @@ let SIM = null;
 async function api(env, method, payload) {
   if (SIM) {
     SIM.push({ m: method, p: payload || {} });
+    if (method === "getChatMember") {
+      const uid = Number((payload && payload.user_id) || 0);
+      const owners = String((env && env.ADMIN_IDS) || "").split(",").map((x) => Number(String(x).trim())).filter(Boolean);
+      const st = owners.includes(uid) ? "creator" : "member";
+      return { status: st, user: { id: uid, is_bot: false, first_name: "عضو" }, can_restrict_members: st !== "member", can_delete_messages: st !== "member", result: { status: st } };
+    }
     return { message_id: 9000 + SIM.length, chat: { id: (payload && payload.chat_id) || 0, type: "private" }, date: Math.floor(Date.now() / 1000), status: "creator", user: { id: (payload && payload.user_id) || 0, is_bot: false, first_name: "محمد" }, document: { file_id: "sim-doc", file_size: 0 }, photo: [{ file_id: "sim-photo", file_size: 0 }], video: { file_id: "sim-vid", file_size: 0 }, result: { status: "creator" } };
   }
   const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
@@ -712,11 +718,77 @@ async function cmdSetWelcome(env, msg, args) {
 
 const floodMap = new Map(); // best effort جوه نفس الـ isolate
 
+/* ---- كشف الشتايم: تطبيع الحروف والأرقام وتكرار الحروف، وبعدها مطابقة ---- */
+function profNorm(x) {
+  return String(x || "").toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+    .replace(/[3٣]/g, "ع").replace(/[7٧]/g, "ح").replace(/[5٥]/g, "خ").replace(/[2٢]/g, "ا").replace(/[6٦]/g, "ط").replace(/[9٩]/g, "ص")
+    .replace(/(.)\1+/g, "$1")
+    .replace(/[^\u0600-\u06FFa-z0-9]+/g, " ").trim();
+}
+const PROF_PATTERNS = [
+  /شرموط|شرموت|شرمط|شراميط/,
+  /قحب/,
+  /متناك|نياك|منيك|بتناك|نيكك/,
+  /عرص/,
+  /خوله|خولك|خولات/,
+  /(?:^| )(?:يا )?خول(?: |$)/,
+  /لبوه/,
+  /زانيه|زواني/,
+  /طيز/,
+  /كس(?:مك|مها|مه|ك(?!س)|ام|اخت|ها)/,
+  /ابن(?:ال)?(?:كلب|حرام|زنا|شرموط|قحبه|لبوه)/,
+  /يا(?:ال)?كلب|كلبابنكلب/,
+  /fuck|bitch|motherfuck|asshole|pussy|dickhead/,
+];
+function swearHit(text) {
+  const norm = profNorm(text);
+  if (!norm) return null;
+  const squash = norm.replace(/ /g, "");
+  for (const re of PROF_PATTERNS) if (re.test(norm) || re.test(squash)) return re.source;
+  return null;
+}
+// رد قصير سطر واحد — متنوّع، ومن غير أي لفظ من اللي البوت بيطرد عليه
+const SWEAR_REPLIES = [
+  "اتربّى يا قليل الأدب 🙂",
+  "خد بالك من لسانك يا محترم",
+  "يا قليل الأصل، الأدب قبل أي حاجة",
+  "لسانك ده هو اللي هيطلّعك بره",
+  "بطل قلة أدب يا بجح",
+  "كلامك مقرف يا معفن، اتكلم بأدب",
+  "انت عيل مفيش ترباية، الجروب مش ساحة",
+  "يا قذر، في ناس محترمة هنا",
+  "روح اتظبط وارجع تكلّم بأدب",
+  "مش عاجبني كلامك، وبره الجروب",
+];
+let SWEAR_IDX = 0;
+function swearReply() { const r = SWEAR_REPLIES[SWEAR_IDX % SWEAR_REPLIES.length]; SWEAR_IDX++; return r; }
+
 async function automod(env, msg, grp) {
   const from = msg.from;
   if (!from || from.is_bot) return;
 
   const isStaff = isOwner(env, from.id);
+  // أقفال الأنواع والكلمات: بنتأكد من الأدمن وقت الحاجة بس
+  const needAdminCheck = async () => {
+    if (isStaff) return true;
+    if (await staffByRank(env, msg.chat.id, from.id)) return true;
+    const m = await memberOf(env, msg.chat.id, from.id);
+    return isAdminMember(m);
+  };
+
+  // شتيمة في الجروب: مسح الرسالة + رد سطر واحد + طرد فوري (الأدمنز مستثنيين)
+  const swearText = String(msg.text || msg.caption || "");
+  if (swearText && swearHit(swearText) && !(await needAdminCheck())) {
+    await del(env, msg.chat.id, msg.message_id).catch(() => {});
+    await send(env, msg.chat.id, `${mention(from)} ${swearReply()}`).catch(() => {});
+    let ok = false, errTxt = "";
+    try { await api(env, "banChatMember", { chat_id: msg.chat.id, user_id: from.id }); ok = true; }
+    catch (e) { errTxt = String((e && e.message) || e).slice(0, 220); }
+    if (!ok) await run(env, `INSERT INTO errors (tg_id, kind, detail) VALUES (?, ?, ?)`, from.id, "auto:swear", errTxt).catch(() => {});
+    return true;
+  }
 
   if (grp.antilink) {
     const t = msg.text || msg.caption || "";
@@ -733,13 +805,6 @@ async function automod(env, msg, grp) {
     }
   }
 
-  // أقفال الأنواع والكلمات: بنتأكد من الأدمن وقت الحاجة بس
-  const needAdminCheck = async () => {
-    if (isOwner(env, from.id)) return true;
-    if (await staffByRank(env, msg.chat.id, from.id)) return true;
-    const m = await memberOf(env, msg.chat.id, from.id);
-    return isAdminMember(m);
-  };
   const kinds = msgLocks(msg);
   const longHit = grp.lock_long && grp.max_chars > 0 && String(msg.text || msg.caption || "").length > grp.max_chars;
   const emojiHit = grp.lock_emoji && grp.max_emoji > 0 && countEmoji(msg.text || msg.caption) > grp.max_emoji;
@@ -7855,6 +7920,17 @@ export default {
             kb: (x.p && x.p.reply_markup && x.p.reply_markup.inline_keyboard || []).map((r) => r.map((b) => b.text + "«" + (b.callback_data || "") + "»").join(" | ")) })) });
         }
         return json({ ok: true, count: results.length, results });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "perm") {
+        const gs = await qa(env, `SELECT chat_id, title FROM groups LIMIT 20`).catch(() => []);
+        const out = [];
+        for (const g of gs) {
+          try {
+            const m = await api(env, "getChatMember", { chat_id: g.chat_id, user_id: Number(env.BOT_ID) });
+            out.push({ chat: g.chat_id, title: String(g.title || "").slice(0, 40), status: m.status, restrict: !!m.can_restrict_members, del: !!m.can_delete_messages, ban: !!m.can_restrict_members });
+          } catch (e) { out.push({ chat: g.chat_id, title: String(g.title || "").slice(0, 40), err: String((e && e.message) || e).slice(0, 140) }); }
+        }
+        return json({ ok: true, bot: env.BOT_ID || null, groups: out });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "start") {
         const tg = Number(url.searchParams.get("to") || String(env.ADMIN_IDS || "0").split(",")[0] || 0);
