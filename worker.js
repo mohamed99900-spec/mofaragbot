@@ -2727,7 +2727,11 @@ async function gameInput(env, msg) {
 
 /* ================= تحديات اتنين ضد بعض ================= */
 
-const DUEL_WIN_PTS = 20, DUEL_LOSE_PTS = 5, DUEL_PENDING_MS = 120000, DUEL_IDLE_MS = 120000, DUEL_XO_IDLE_MS = 90000;
+const DUEL_WIN_PTS = 20, DUEL_LOSE_PTS = 5, DUEL_PENDING_MS = 30 * 60000, DUEL_IDLE_MS = 120000, DUEL_XO_IDLE_MS = 90000;
+// مهلة الحركة بتختلف حسب اللعبة: الشطرنج محتاج وقت تفكير، والروليت لأ
+const DUEL_STALE_MS = 60 * 60000;
+const DUEL_IDLE_BY_KIND = { chess: 20 * 60000, ship: 10 * 60000, c4: 5 * 60000, xo: 3 * 60000 };
+const duelIdleMs = (kind) => DUEL_IDLE_BY_KIND[kind] || DUEL_IDLE_MS;
 const DUEL_REMIND_MS = 10 * 60000;
 const DUEL_Q_MS = 30000, DUEL_FARM_LIMIT = 4;
 const DUEL_KINDS = {
@@ -2801,7 +2805,7 @@ async function duelBusyUser(env, chatId, uid, exceptId) {
   const now = Date.now();
   await run(env, `UPDATE duels SET status = 'expired' WHERE chat_id = ? AND (
     (status = 'pending' AND updated_at < ?) OR (status = 'active' AND updated_at < ?))`,
-    chatId, now - DUEL_PENDING_MS, now - DUEL_IDLE_MS * 3);
+    chatId, now - DUEL_PENDING_MS, now - DUEL_STALE_MS);
   return await q1(env, `SELECT id FROM duels WHERE chat_id = ? AND status IN ('pending','active') AND id != ? AND (p1 = ? OR p2 = ?) LIMIT 1`, chatId, exceptId || '', uid, uid);
 }
 async function duelRecord(env, chatId, a, b) {
@@ -2851,7 +2855,8 @@ async function duelCreate(env, chatId, editMsgId, me, tgt, kind, replyTo, tourId
   const rec = tgt ? await duelRecord(env, chatId, me.id, tgt.id) : { n: 0 };
   const lines = [`⚔️ <b>تحدي ${DUEL_KINDS[kind].label}</b> ${DUEL_KINDS[kind].icon}`, LINE,
     tgt ? `<b>${esc(d.p1n)}</b> بيتحدى <b><a href="tg://user?id=${tgt.id}">${esc(tgt.name)}</a></b>` : `<b>${esc(d.p1n)}</b> فاتح تحدي لأي حد يقدر عليه`,
-    `<i>الفايز +${DUEL_WIN_PTS} نقطة</i>`];
+    `<i>الفايز +${DUEL_WIN_PTS} نقطة</i>`,
+    `<i>⏳ التحدي مفتوح ${Math.round(DUEL_PENDING_MS / 60000)} دقيقة، وبعدها بيتقفل لوحده لو محدش قبله.</i>`];
   if (rec.n) lines.push(`<i>السجل بينكم: ${rec.aw} - ${rec.bw}</i>`);
   const kb = [[{ text: "✅ أقبل التحدي", callback_data: `p:dl:a:${id}` }, { text: "❌ " + (tgt ? "ارفض" : "إلغاء"), callback_data: `p:dl:d:${id}` }]];
   let mid = editMsgId;
@@ -3069,7 +3074,7 @@ async function cbDuel(env, cb, chatId, msgId, tgId, parts) {
   const slot = duelSlot(d, tgId);
   if (!slot) return answerCb(env, cb.id, "التحدي ده بين اتنين بس 👀");
   // مهلة: لو التحدي واقف
-  const idle = DX2[d.kind] ? 300000 : d.kind === "xo" ? DUEL_XO_IDLE_MS : DUEL_IDLE_MS;
+  const idle = duelIdleMs(d.kind);
   if (now - (d.st.at || d.updated_at) > idle && act === "m") {
     let res;
     if (d.kind === "xo" || DX2[d.kind]) res = await duelFinish(env, d, d.st.turn === 1 ? 2 : 1, "timeout");
