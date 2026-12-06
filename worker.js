@@ -298,7 +298,7 @@ const HELP_MOD = [
   `<code>/قفل</code> قفل الجروب · <code>/فتح</code> فتحه — أو اكتب: «قفل الجروب»، «قفل الشات 30 دقيقة»`,
   ``,
   `💰 <b>نقاط وترتيب</b>`,
-  `<code>/نقاطي</code> محفظتك · <code>/الترتيب</code> · <code>/متجر</code>`,
+  `<code>/نقاطي</code> محفظتك · <code>/فلوسي</code> رصيدك · <code>/الترتيب</code> · <code>/متجر</code>`,
   ``,
   `🤖 <b>الذكاء</b>`,
   `<code>/ذكاء سؤالك</code> اسألني · <code>/تخيل وصف</code> صورة · <code>/نص</code> · <code>/حل</code> · <code>/اشرح</code>`,
@@ -309,6 +309,7 @@ const HELP_MOD = [
   ``,
   `🎮 <b>ألعاب</b>`,
   `<code>/تريفيا</code> · <code>/اكس</code> · <code>/حجر</code> · <code>/نرد</code> · <code>/خمن</code> · <code>/انهاء</code>`,
+  `🧠 <code>/ذاكرة</code> · <code>/عجلة</code> · <code>/عد_الايموجي</code>`,
   `⚔️ <code>/تحدي</code> (رد على عضو، أو اكتب اسمه، أو سيبه مفتوح) · <code>/تحديات</code> · <code>/انسحاب</code>`,
   `🧠 <code>/بعثرة</code> · <code>/ايموجي</code> · <code>/اعلام</code> · <code>/عواصم</code> · <code>/حسبة</code> · <code>/سباق</code>`,
   `🎰 <code>/ماكينة</code> · <code>/سلة</code> · <code>/سهام</code> · <code>/كورة</code> · <code>/عملة</code> · <code>/صراحة</code> · <code>/تفضل</code> · <code>/عمري_ما</code>`,
@@ -351,6 +352,7 @@ const HELP_USER = [
   ``,
   `🎮 <b>ألعاب</b>`,
   `<code>/تريفيا</code> · <code>/اكس</code> · <code>/حجر</code> · <code>/نرد</code> · <code>/خمن</code> · <code>/انهاء</code>`,
+  `🧠 <code>/ذاكرة</code> · <code>/عجلة</code> · <code>/عد_الايموجي</code>`,
   `⚔️ <code>/تحدي</code> (رد على عضو، أو اكتب اسمه، أو سيبه مفتوح) · <code>/تحديات</code> · <code>/انسحاب</code>`,
   `🧠 <code>/بعثرة</code> · <code>/ايموجي</code> · <code>/اعلام</code> · <code>/عواصم</code> · <code>/حسبة</code> · <code>/سباق</code>`,
   `🎰 <code>/ماكينة</code> · <code>/سلة</code> · <code>/سهام</code> · <code>/كورة</code> · <code>/عملة</code> · <code>/صراحة</code> · <code>/تفضل</code> · <code>/عمري_ما</code>`,
@@ -2773,6 +2775,143 @@ async function cbXo(env, cb, chatId, msgId, tgId, parts) {
   await gameSave(env, chatId, "xo", st, msgId);
   await answerCb(env, cb.id);
   return edit(env, chatId, msgId, v.text, v.kb);
+}
+
+/* ---------- ذاكرة ---------- */
+const MEM_ICONS = ["🍎", "🍌", "🍇", "🍓", "🍉", "🍒"];
+
+function memNew() {
+  const deck = [...MEM_ICONS, ...MEM_ICONS].map((e) => ({ e, done: false }));
+  for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = deck[i]; deck[i] = deck[j]; deck[j] = t; }
+  return { deck, open: [], pending: [], tries: 0, found: 0 };
+}
+function memView(st) {
+  const shown = (c, i) => c.done || st.open.includes(i) || st.pending.includes(i);
+  const kb = [];
+  for (let r = 0; r < 3; r++) {
+    const row = [];
+    for (let c = 0; c < 4; c++) {
+      const i = r * 4 + c, card = st.deck[i];
+      row.push({ text: card.done ? "✅" : shown(card, i) ? card.e : "❓", callback_data: `p:mem:${i}` });
+    }
+    kb.push(row);
+  }
+  kb.push([{ text: "⏹ إنهاء", callback_data: "p:end" }]);
+  const text = [
+    `<b>الذاكرة</b> 🧠`, LINE,
+    `اقلع كرتين متشابهتين. المحاولات: <b>${st.tries}</b> · لقيت <b>${st.found}</b> من <b>6</b>`,
+    ``,
+    `<i>كل ما تخلص بمحاولات أقل، نقاط أكتر.</i>`,
+  ].join("\n");
+  return { text, kb };
+}
+async function cmdMemory(env, msg) {
+  if (await gameBusy(env, msg.chat.id, msg)) return;
+  const st = memNew();
+  const v = memView(st);
+  let mid = null;
+  try { const r = await send(env, msg.chat.id, v.text, v.kb); mid = r && r.message_id; } catch (_) {}
+  await gameSave(env, msg.chat.id, "mem", st, mid);
+}
+async function cbMemory(env, cb, chatId, msgId, tgId, parts) {
+  const g = await gameGet(env, chatId);
+  if (!g || g.kind !== "mem") return answerCb(env, cb.id, "اللعبة دي خلصت");
+  const st = g.st;
+  const i = Number(parts[1]);
+  if (!Number.isInteger(i) || i < 0 || i > 11) return answerCb(env, cb.id);
+  if (st.pending && st.pending.length) st.pending = [];
+  const card = st.deck[i];
+  if (card.done) return answerCb(env, cb.id, "دي مكشوفة خلاص");
+  if (st.open.includes(i)) return answerCb(env, cb.id, "مفتوحة");
+  st.open.push(i);
+  if (st.open.length === 2) {
+    st.tries = (st.tries || 0) + 1;
+    const a = st.open[0], b = st.open[1];
+    if (st.deck[a].e === st.deck[b].e) { st.deck[a].done = true; st.deck[b].done = true; st.found = (st.found || 0) + 1; }
+    else st.pending = [a, b];
+    st.open = [];
+    if (st.found === 6) {
+      const pts = Math.max(10, 60 - st.tries * 5);
+      await addPoints(env, chatId, tgId, pts).catch(() => {});
+      await gameEnd(env, chatId);
+      await answerCb(env, cb.id, "خلصتها 🎉");
+      const pl = await pointsLine(env, chatId, tgId, pts).catch(() => "");
+      return edit(env, chatId, msgId, [`<b>الذاكرة</b> 🧠`, LINE, `خلصتها في <b>${st.tries}</b> محاولة 🎉`, pl || ""].filter(Boolean).join("\n"),
+        [[{ text: "لعبة جديدة", callback_data: "p:mem:new" }]]);
+    }
+  }
+  const v = memView(st);
+  await gameSave(env, chatId, "mem", st, msgId);
+  await answerCb(env, cb.id);
+  return edit(env, chatId, msgId, v.text, v.kb);
+}
+
+/* ---------- عجلة الحظ ---------- */
+const WHEEL_SEG = [
+  { t: "😐 5 نقاط", p: 5 }, { t: "🙂 10 نقاط", p: 10 }, { t: "🎈 20 نقطة", p: 20 },
+  { t: "📦 صفر", p: 0 }, { t: "🎉 30 نقطة", p: 30 }, { t: "💎 100 نقطة", p: 100 },
+  { t: "😐 5 نقاط", p: 5 }, { t: "🙂 10 نقاط", p: 10 },
+];
+function wheelPick() { return WHEEL_SEG[Math.floor(Math.random() * WHEEL_SEG.length)]; }
+async function wheelSpin(env, chatId, tgId) {
+  const seg = wheelPick();
+  if (seg.p > 0) await addPoints(env, chatId, tgId, seg.p).catch(() => {});
+  const w = await walletOf(env, chatId, tgId).catch(() => ({}));
+  return [
+    `<b>عجلة الحظ</b> 🎡`, LINE,
+    `وقفت على: <b>${seg.t}</b>`,
+    seg.p > 0 ? `كسبت <b>${seg.p}</b> نقطة` : `المرة الجاية تبقى أحسن`,
+    `رصيدك: <b>${(w && w.points) || 0}</b>`,
+  ].join("\n");
+}
+async function cmdWheel(env, msg) {
+  const chatId = msg.chat.id;
+  const wait = await cooled(env, `whl:${chatId}:${msg.from.id}`, 30);
+  if (wait) return xrReply(env, msg, `العجلة بتلف كل شوية — استنى ${wait} ثانية ⏳`);
+  const text = await wheelSpin(env, chatId, msg.from.id);
+  return send(env, chatId, text, [[{ text: "🎡 لف تاني", callback_data: "p:whl:go" }]], { reply_to_message_id: msg.message_id }).catch(() => {});
+}
+async function cbWheel(env, cb, chatId, msgId, tgId) {
+  const wait = await cooled(env, `whl:${chatId}:${tgId}`, 30);
+  if (wait) return answerCb(env, cb.id, `استنى ${wait} ثانية ⏳`);
+  const text = await wheelSpin(env, chatId, tgId);
+  await answerCb(env, cb.id, "بتدور...");
+  return edit(env, chatId, msgId, text, [[{ text: "🎡 لف تاني", callback_data: "p:whl:go" }]]);
+}
+
+/* ---------- عدّ الإيموجي ---------- */
+const COUNT_EMO = ["🍎", "⭐", "🐱", "🚗", "🌹", "⚽"];
+async function cmdCountGame(env, msg) {
+  if (await gameBusy(env, msg.chat.id, msg)) return;
+  const emo = COUNT_EMO[Math.floor(Math.random() * COUNT_EMO.length)];
+  const n = 5 + Math.floor(Math.random() * 8);
+  const opts = new Set([n]);
+  while (opts.size < 3) opts.add(Math.max(4, n + (Math.floor(Math.random() * 7) - 3)));
+  const list = [...opts].sort(() => Math.random() - 0.5);
+  const grid = [];
+  for (let i = 0; i < n; i += 5) grid.push(emo.repeat(Math.min(5, n - i)));
+  const text = [`<b>عدّ الإيموجي</b> 🔢`, LINE, grid.join("\n"), LINE, `كام ${emo} فوق؟`].join("\n");
+  const kb = [[...list.map((v) => ({ text: String(v), callback_data: `p:cnt:${v}` }))], [{ text: "⏹ إنهاء", callback_data: "p:end" }]];
+  let mid = null;
+  try { const r = await send(env, msg.chat.id, text, kb); mid = r && r.message_id; } catch (_) {}
+  await gameSave(env, msg.chat.id, "cnt", { ans: n, emo }, mid);
+}
+async function cbCount(env, cb, chatId, msgId, tgId, parts) {
+  const g = await gameGet(env, chatId);
+  if (!g || g.kind !== "cnt") return answerCb(env, cb.id, "اللعبة دي خلصت");
+  const st = g.st;
+  const num = Number(parts[1]);
+  const ok = num === st.ans;
+  await gameEnd(env, chatId);
+  let pl = "";
+  if (ok) { await addPoints(env, chatId, tgId, 10).catch(() => {}); pl = await pointsLine(env, chatId, tgId, 10).catch(() => ""); }
+  await answerCb(env, cb.id, ok ? "صح ✅" : "غلط ❌");
+  const text = [
+    `<b>عدّ الإيموجي</b> 🔢`, LINE,
+    ok ? `✅ صح — كانوا <b>${st.ans}</b>` : `❌ غلط — كانوا <b>${st.ans}</b>`,
+    pl || "",
+  ].filter(Boolean).join("\n");
+  return edit(env, chatId, msgId, text, [[{ text: "لعبة جديدة", callback_data: "p:cnt:new" }]]);
 }
 
 /* ---------- خمّن الرقم ---------- */
@@ -5205,6 +5344,25 @@ async function cbPlay(env, cb, chatId, msgId, tgId, data) {
     return startTriviaInto(env, chatId, msgId, tgId, cat, diff);
   }
   if (action === "dl") return cbDuel(env, cb, chatId, msgId, tgId, parts);
+  if (action === "mem") {
+    if (parts[1] === "new") {
+      const st = memNew();
+      const v = memView(st);
+      await gameSave(env, chatId, "mem", st, msgId);
+      await answerCb(env, cb.id);
+      return edit(env, chatId, msgId, v.text, v.kb);
+    }
+    return cbMemory(env, cb, chatId, msgId, tgId, parts);
+  }
+  if (action === "whl") return cbWheel(env, cb, chatId, msgId, tgId);
+  if (action === "cnt") {
+    if (parts[1] === "new") {
+      await gameEnd(env, chatId);
+      await answerCb(env, cb.id);
+      return edit(env, chatId, msgId, `اكتب «عد_الايموجي» تبدأ من جديد.`, [[{ text: "◀ رجوع", callback_data: "s:home" }]]);
+    }
+    return cbCount(env, cb, chatId, msgId, tgId, parts);
+  }
   if (action === "rps") return cbRps(env, cb, chatId, msgId, tgId, parts);
   if (action === "xo") {
     if (parts[1] === "new") {
@@ -5635,6 +5793,8 @@ COMMANDS["حول"] = cmdTransfer;
 COMMANDS["هدية"] = cmdGift;
 COMMANDS["اضف"] = cmdAdd;
 COMMANDS["خصم"] = cmdTake;
+COMMANDS["فلوسي"] = cmdWallet; COMMANDS["فلوسى"] = cmdWallet;
+COMMANDS["ذاكرة"] = cmdMemory; COMMANDS["عجلة"] = cmdWheel; COMMANDS["عد_الايموجي"] = cmdCountGame;
 COMMANDS["صندوق"] = cmdBox;
 COMMANDS["يانصيب"] = cmdLottery;
 COMMANDS["سحب"] = cmdGiveaway;
@@ -5808,6 +5968,7 @@ async function handlePrivate(env, msg) {
       return COMMANDS[cmd.name](env, msg, cmd.args);
     }
     const PLAY = ["trivia","dice","rps","xo","guess","end","quran","ayah","qsearch","adhkar","tasbih","file","files",
+      "ذاكرة","عجلة","عد_الايموجي","فلوسي","فلوسى",
       "تخيل","نص","حل","اشرح","wallet","top","shop","rank","ranks","بحث","search","تصدير","export","فاتني",
       "ماذا_فاتني","إعدادات_الذكاء","الخصوصية","privacy","يومي","daily",
       "استمع","سمع","تلاوة","قراء",
@@ -7857,7 +8018,7 @@ function parseDurAr(input) {
 // «افتح الجروب 12 ساعة» / «اقفلوا الجروب» / «الجروب يقفل بعد ساعتين» / «قفل الجروب لمدة 30 دقيقة»
 const GT_OPEN = ["افتح","فتح","افتحوا","فتحوا","افتحو","فتحو","افتحوها","فتحوها","تفتح","يفتح","يتفتح","هيفتح","هيتفتح"];
 const GT_CLOSE = ["اقفل","قفل","اقفلوا","قفلوا","اقفلو","قفلو","اقفلوها","قفلوها","اغلق","غلق","اغلقوا","غلقوا","يقفل","يتقفل","هيقفل","هيتقفل"];
-const GT_GRP = "(?:ال)?(?:جروب|جروپ|قروب|شات|مجموعه)";
+const GT_GRP = "(?:ال)?(?:جروب|جروپ|قروب|شات|دردشه|محادثه|مجموعه|جلسه)";
 
 function groupTimerPhrase(text) {
   const raw = String(text || "").trim();
