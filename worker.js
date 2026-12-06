@@ -2403,8 +2403,10 @@ async function gameEdit(env, chatId, msgId, text, kb) {
 }
 
 const GAME_POINTS = { trivia: 10, guess: 10, rps: 10, xo: 10, dice: 10 };
-async function winAdd(env, chatId, tgId, kind, win) {
-  const pts = win ? (GAME_POINTS[kind] || 10) : 0;
+// سلّم نقاط لكل لعبة: الأصعب بياخد أكتر (من 10 لـ 100)
+const TRIVIA_PTS = { easy: 20, medium: 50, hard: 100 };
+async function winAdd(env, chatId, tgId, kind, win, custom) {
+  const pts = win ? (custom || GAME_POINTS[kind] || 10) : 0;
   if (pts) await addPoints(env, chatId, tgId, pts).catch(() => {});
   await run(env, `INSERT INTO wins (chat_id, tg_id, kind, wins, played) VALUES (?, ?, ?, ?, 1)
     ON CONFLICT(chat_id, tg_id, kind) DO UPDATE SET
@@ -2469,7 +2471,7 @@ function triviaView(st, row) {
     LINE,
     esc(row.q),
     ``,
-    `<i>الإجابة الصح = +${GAME_POINTS.trivia} نقاط</i>`,
+    `<i>الإجابة الصح = +${TRIVIA_PTS[st.diff] || 40} نقاط</i>`,
   ].join("\n");
   const kb = [
     [{ text: "1️⃣ " + row.o1, callback_data: "p:trv:0" }, { text: "2️⃣ " + row.o2, callback_data: "p:trv:1" }],
@@ -2570,7 +2572,7 @@ async function cbTrivia(env, cb, chatId, msgId, tgId, parts) {
   const elapsed = Math.floor((Date.now() - (st.asked || Date.now())) / 1000);
   const late = elapsed > TRIVIA_TIME;
   if (ok && !late) st.right = (st.right || 0) + 1;
-  const pts = (ok && !late) ? await winAdd(env, chatId, tgId, "trivia", true) : 0;
+  const pts = (ok && !late) ? await winAdd(env, chatId, tgId, "trivia", true, TRIVIA_PTS[st.diff] || 40) : 0;
 
   const head = late ? `⏱ الوقت خلص (${elapsed} ثانية) — مفيش نقاط` : ok ? `✅ صح يا ${esc(cb.from.first_name || "صاحبي")}` : `❌ غلط — الصح: <b>${esc((st.opts || [])[st.correct] || "")}</b>`;
   const lines = [head, LINE];
@@ -3399,7 +3401,7 @@ async function cmdGuess(env, msg) {
     `فكرت في رقم من <b>1</b> لـ <b>100</b>.`,
     `عندك <b>${st.max}</b> محاولات. اكتب تخمينك في الشات.`,
     ``,
-    `<i>لو خمّنت صح = +${GAME_POINTS.guess} نقاط</i>`,
+    `<i>لو خمّنت صح = من <b>25</b> لـ <b>80</b> نقطة — كل ما تخمّن أسرع تاخد أكتر</i>`,
   ].join("\n");
   let mid = null;
   try { const r = await send(env, msg.chat.id, text, [[{ text: "⏹ إنهاء", callback_data: "p:end" }]]); mid = r && r.message_id; } catch (_) {}
@@ -3426,7 +3428,8 @@ async function guessStep(env, msg, g) {
   st.tries = (st.tries || 0) + 1;
   const left = st.max - st.tries;
   if (num === st.n) {
-    const pts = await winAdd(env, msg.chat.id, msg.from.id, "guess", true);
+    const gpts = Math.min(80, Math.max(25, 25 + Math.round(55 * Math.max(0, st.max - st.tries) / st.max)));
+    const pts = await winAdd(env, msg.chat.id, msg.from.id, "guess", true, gpts);
     await gameEnd(env, msg.chat.id);
     const lines = [
       `🎯 <b>صح!</b> الرقم كان <b>${st.n}</b>`,
@@ -4070,7 +4073,14 @@ async function xInit(env) {
 const xrId = () => Math.random().toString(36).slice(2, 8);
 const A2E = (s) => String(s || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
 const xpick = (a) => a[Math.floor(Math.random() * a.length)];
-const ansKey = (s) => normAr(s).replace(/[^\u0600-\u06FFa-z0-9]/g, "").replace(/^ال/, "");
+const ansKey = (s) => {
+  let t = String(s == null ? "" : s)
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
+  t = normAr(t);
+  t = t.split(/\s+/).map((w) => w.replace(/^ال/, "")).join("");
+  return t.replace(/[^\u0600-\u06FFa-z0-9]/g, "").replace(/^ال/, "");
+};
 async function kvGet(env, k) { return await q1(env, `SELECT v, n, updated_at FROM xkv WHERE k = ?`, k); }
 async function kvSet(env, k, v, n) {
   await run(env, `INSERT INTO xkv (k, v, n, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, n = excluded.n, updated_at = excluded.updated_at`, k, v == null ? "" : String(v), n || 0, Date.now());
@@ -4117,7 +4127,61 @@ const xrLog = (env, chatId, kind, a, b, n, note) => run(env, `INSERT INTO econ_l
 /* ---------- ألعاب الكلمات: أول واحد يكتب الإجابة ---------- */
 const WG_WORDS = ["مدرسة","سيارة","شجرة","كمبيوتر","طيارة","مكتبة","حديقة","مستشفى","برتقالة","شوكولاتة","جامعة","تليفزيون","ثلاجة","عصفورة","سلحفاة","فراشة","مفتاح","نافذة","كراسة","موبايل","مطبخ","صحراء","جزيرة","قمر","شمس","نخلة","قطر","ميناء","مطار","ملعب"];
 const WG_COUNTRIES = [["EG","مصر","القاهرة"],["SA","السعودية","الرياض"],["AE","الإمارات","أبو ظبي"],["KW","الكويت","الكويت"],["QA","قطر","الدوحة"],["JO","الأردن","عمان"],["LB","لبنان","بيروت"],["SY","سوريا","دمشق"],["IQ","العراق","بغداد"],["PS","فلسطين","القدس"],["LY","ليبيا","طرابلس"],["TN","تونس","تونس"],["DZ","الجزائر","الجزائر"],["MA","المغرب","الرباط"],["SD","السودان","الخرطوم"],["OM","عمان","مسقط"],["YE","اليمن","صنعاء"],["TR","تركيا","أنقرة"],["FR","فرنسا","باريس"],["DE","ألمانيا","برلين"],["IT","إيطاليا","روما"],["ES","إسبانيا","مدريد"],["GB","بريطانيا","لندن"],["US","أمريكا","واشنطن"],["BR","البرازيل","برازيليا"],["JP","اليابان","طوكيو"],["CN","الصين","بكين"],["IN","الهند","نيودلهي"],["RU","روسيا","موسكو"],["CA","كندا","أوتاوا"]];
-const WG_EMOJI = [["🕌🌙","رمضان"],["🐪🏜️","صحراء"],["⚽🏆","كأس العالم"],["🍕🇮🇹","بيتزا"],["📚✏️","مدرسة"],["🌹💔","حب"],["🚗💨","سرعة"],["🍯🐝","عسل"],["🌊🏖️","شاطئ"],["🎂🎉","عيد ميلاد"],["📱💬","رسالة"],["☕📖","قهوة"],["🐱🐭","قطة وفار"],["🦁👑","ملك الغابة"],["🏥💉","مستشفى"],["✈️🌍","سفر"],["🌙⭐","ليل"],["🎓👨‍🎓","تخرج"]];
+const WG_EMOJI = [
+  ["🕌🌙", ["رمضان", "شهر رمضان", "ramadan"]],
+  ["🐪🏜️", ["صحراء", "الصحراء", "desert"]],
+  ["⚽🏆", ["كأس العالم", "كاس العالم", "المونديال", "worldcup"]],
+  ["🍕🇮🇹", ["بيتزا", "بيتزة", "pizza"]],
+  ["📚✏️", ["مدرسة", "المدرسة", "دراسة", "school"]],
+  ["🌹💔", ["حب", "الحب", "love"]],
+  ["🚗💨", ["سرعة", "السرعة", "سريع", "speed"]],
+  ["🍯🐝", ["عسل", "honey"]],
+  ["🌊🏖️", ["شاطئ", "الشاطئ", "بحر", "beach"]],
+  ["🎂🎉", ["عيد ميلاد", "عيد الميلاد", "ميلاد", "birthday"]],
+  ["📱💬", ["رسالة", "الرسالة", "شات", "message"]],
+  ["☕📖", ["قهوة", "القهوة", "قراءة", "coffee"]],
+  ["🐱🐭", ["قطة وفار", "قط وفار", "قطة", "catandmouse", "cat"]],
+  ["🦁👑", ["ملك الغابة", "الأسد", "اسد", "lion"]],
+  ["🏥💉", ["مستشفى", "المستشفى", "hospital"]],
+  ["✈️🌍", ["سفر", "السفر", "travel"]],
+  ["🌙⭐", ["ليل", "الليل", "night"]],
+  ["🎓👨‍🎓", ["تخرج", "التخرج", "graduation"]],
+];
+
+// مرادفات الإجابات: كل دولة واسمها وعاصمتها بالعربي والإنجليزي وكل الأشكال الشائعة
+const WG_HARD = new Set(["BR", "IN", "CN", "RU", "CA", "SD", "LY", "YE", "OM", "DZ", "TN", "KW", "QA"]);
+const WG_X = {
+  EG: { a: ["مصر", "egypt", "misr"], c: ["القاهرة", "cairo"] },
+  SA: { a: ["السعودية", "سعودية", "المملكة العربية السعودية", "saudi", "ksa", "saudiarabia"], c: ["الرياض", "riyadh"] },
+  AE: { a: ["الإمارات", "الامارات", "الامارات العربية المتحدة", "emirates", "uae", "unitedarabemirates"], c: ["أبو ظبي", "ابوظبي", "abudhabi"] },
+  KW: { a: ["الكويت", "kuwait"], c: ["الكويت", "kuwaitcity", "kuwait"] },
+  QA: { a: ["قطر", "qatar"], c: ["الدوحة", "doha"] },
+  JO: { a: ["الأردن", "jordan"], c: ["عمان", "amman"] },
+  LB: { a: ["لبنان", "lebanon"], c: ["بيروت", "beirut"] },
+  SY: { a: ["سوريا", "syria"], c: ["دمشق", "damascus"] },
+  IQ: { a: ["العراق", "iraq"], c: ["بغداد", "baghdad"] },
+  PS: { a: ["فلسطين", "palestine"], c: ["القدس", "jerusalem"] },
+  LY: { a: ["ليبيا", "libya"], c: ["طرابلس", "tripoli"] },
+  TN: { a: ["تونس", "tunisia"], c: ["تونس", "tunis"] },
+  DZ: { a: ["الجزائر", "algeria"], c: ["الجزائر", "algiers"] },
+  MA: { a: ["المغرب", "morocco"], c: ["الرباط", "rabat"] },
+  SD: { a: ["السودان", "sudan"], c: ["الخرطوم", "khartoum"] },
+  OM: { a: ["عمان", "سلطنة عمان", "oman"], c: ["مسقط", "muscat"] },
+  YE: { a: ["اليمن", "yemen"], c: ["صنعاء", "sanaa", "sana"] },
+  TR: { a: ["تركيا", "تركية", "turkey", "turkiye"], c: ["أنقرة", "انقره", "ankara"] },
+  FR: { a: ["فرنسا", "france"], c: ["باريس", "paris"] },
+  DE: { a: ["ألمانيا", "جرمانيا", "germany", "deutschland"], c: ["برلين", "berlin"] },
+  IT: { a: ["إيطاليا", "ايطاليا", "italy"], c: ["روما", "rome", "roma"] },
+  ES: { a: ["إسبانيا", "اسبانيا", "spain", "espana"], c: ["مدريد", "madrid"] },
+  GB: { a: ["بريطانيا", "بريطانبا", "المملكة المتحدة", "england", "britain", "uk", "unitedkingdom"], c: ["لندن", "london"] },
+  US: { a: ["أمريكا", "اميركا", "الولايات المتحدة", "america", "usa", "unitedstates", "unitedstatesofamerica"], c: ["واشنطن", "واشنطن دي سي", "washington", "washingtondc"] },
+  BR: { a: ["البرازيل", "brazil"], c: ["برازيليا", "brasilia"] },
+  JP: { a: ["اليابان", "japan"], c: ["طوكيو", "tokyo"] },
+  CN: { a: ["الصين", "china"], c: ["بكين", "بيجين", "beijing", "peking"] },
+  IN: { a: ["الهند", "india"], c: ["نيودلهي", "نيودلهي", "newdelhi", "delhi"] },
+  RU: { a: ["روسيا", "russia"], c: ["موسكو", "moscow"] },
+  CA: { a: ["كندا", "canada"], c: ["أوتاوا", "اوتاوا", "ottawa"] },
+};
 const flagOf = (iso) => String.fromCodePoint(...[...iso].map((c) => 0x1F1E6 + c.charCodeAt(0) - 65));
 const scrambleOf = (w) => { let s = w; for (let i = 0; i < 6 && s === w; i++) s = [...w].sort(() => Math.random() - 0.5).join(""); return s; };
 
@@ -4129,19 +4193,38 @@ async function wgNew(env, msg, kind) {
   const old = await q1(env, `SELECT * FROM wg WHERE chat_id = ?`, chatId);
   if (old && Date.now() < old.expires) return xrReply(env, msg, `في سؤال شغال دلوقتي 👆 جاوب عليه، أو اكتب <code>تخطي</code>.`);
   let q, ans, pts = 10, head;
-  if (kind === "scr") { const w = xpick(WG_WORDS); head = "🔀 الكلمة المبعترة"; q = `رتّب الحروف دي لكلمة صح:\n<b>${esc([...scrambleOf(w)].join(" "))}</b>`; ans = [w]; }
-  else if (kind === "emo") { const [e, a] = xpick(WG_EMOJI); head = "🧩 خمّن من الإيموجي"; q = `إيه المعنى؟\n<b>${e}</b>`; ans = [a]; }
-  else if (kind === "flag") { const c = xpick(WG_COUNTRIES); head = "🚩 مسابقة الأعلام"; q = `ده علم أنهي دولة؟\n<b>${flagOf(c[0])}</b>`; ans = [c[1]]; }
-  else if (kind === "cap") { const c = xpick(WG_COUNTRIES); head = "🏛 مسابقة العواصم"; q = `إيه عاصمة <b>${esc(c[1])}</b>؟`; ans = [c[2]]; }
+  if (kind === "scr") { const w = xpick(WG_WORDS); head = "🔀 الكلمة المبعترة"; q = `رتّب الحروف دي لكلمة صح:\n<b>${esc([...scrambleOf(w)].join(" "))}</b>`; ans = [w]; pts = Math.min(30, Math.max(15, 15 + ([...w].length - 4) * 3)); }
+  else if (kind === "emo") { const [e, a] = xpick(WG_EMOJI); head = "🧩 خمّن من الإيموجي"; q = `إيه المعنى؟\n<b>${e}</b>`; ans = Array.isArray(a) ? a.slice() : [a]; pts = 20 + Math.floor(Math.random() * 26); }
+  else if (kind === "flag") {
+    const c = xpick(WG_COUNTRIES); head = "🚩 مسابقة الأعلام"; q = `ده علم أنهي دولة؟\n<b>${flagOf(c[0])}</b>`;
+    ans = [c[1], ...((WG_X[c[0]] || {}).a || [])];
+    pts = (WG_HARD.has(c[0]) ? 20 : 10) + Math.floor(Math.random() * 11);
+  } else if (kind === "cap") {
+    const c = xpick(WG_COUNTRIES); head = "🏛 مسابقة العواصم"; q = `إيه عاصمة <b>${esc(c[1])}</b>؟`;
+    ans = [c[2], ...((WG_X[c[0]] || {}).c || [])];
+    pts = (WG_HARD.has(c[0]) ? 28 : 15) + Math.floor(Math.random() * 13);
+  }
   else if (kind === "math") {
     const a = 2 + Math.floor(Math.random() * 40), b = 2 + Math.floor(Math.random() * 20), op = xpick(["+", "-", "×"]);
-    const r = op === "+" ? a + b : op === "-" ? a - b : a * b; head = "🧮 سباق الحساب"; q = `احسب بسرعة: <b>${a} ${op} ${b}</b> = ؟`; ans = [String(r)]; pts = 10;
-  } else { const w = xpick(WG_WORDS); head = "⚡ سباق الكلمات"; q = `أول واحد يكتب الكلمة دي صح:\n<b>${esc(w)}</b>`; ans = [w]; pts = 5; }
+    const r = op === "+" ? a + b : op === "-" ? a - b : a * b; head = "🧮 سباق الحساب"; q = `احسب بسرعة: <b>${a} ${op} ${b}</b> = ؟`; ans = [String(r)];
+    pts = op === "×" ? 25 + Math.floor(Math.random() * 11) : 10 + Math.floor(Math.random() * 16);
+  } else { const w = xpick(WG_WORDS); head = "⚡ سباق الكلمات"; q = `أول واحد يكتب الكلمة دي صح:\n<b>${esc(w)}</b>`; ans = [w]; pts = 10 + Math.floor(Math.random() * 11); }
   const text = [head, LINE, q, ``, `<i>أول إجابة صح = +${pts} نقاط · عندكم 45 ثانية</i>`].join("\n");
-  const r = await send(env, chatId, text, [[{ text: "⏭ تخطي", callback_data: "p:xp:wskip" }]]).catch(() => null);
-  await run(env, `INSERT INTO wg (chat_id, kind, ans, shown, msg_id, pts, expires, started) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(chat_id) DO UPDATE SET kind = excluded.kind, ans = excluded.ans, shown = excluded.shown, msg_id = excluded.msg_id, pts = excluded.pts, expires = excluded.expires, started = excluded.started`,
-    chatId, kind, JSON.stringify(ans), q, r && r.message_id || null, pts, Date.now() + 45000, Date.now());
+  const started = Date.now(), exp = started + 45000;
+  let ins = null, insErr = "no-db";
+  if (env.DB) {
+    try {
+      ins = await env.DB.prepare(`INSERT INTO wg (chat_id, kind, ans, shown, msg_id, pts, expires, started) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(chat_id) DO UPDATE SET kind = excluded.kind, ans = excluded.ans, shown = excluded.shown, msg_id = excluded.msg_id, pts = excluded.pts, expires = excluded.expires, started = excluded.started`)
+        .bind(chatId, kind, JSON.stringify(ans), q, null, pts, exp, started).run();
+    } catch (e) { insErr = String((e && e.message) || e).slice(0, 200); }
+  }
+  if (!ins) {
+    await run(env, `INSERT INTO errors (tg_id, kind, detail) VALUES (?, 'wg:insert', ?)`, chatId, insErr).catch(() => {});
+    return send(env, chatId, `معلش، حصلت مشكلة لحظية — ابعت الأمر تاني بعد ثانية 🙏`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
+  }
+  const r = await send(env, chatId, text, [[{ text: "⏭ تخطي", callback_data: `p:xp:wskip:${started}` }]]).catch(() => null);
+  if (r && r.message_id) await run(env, `UPDATE wg SET msg_id = ? WHERE chat_id = ? AND started = ?`, r.message_id, chatId, started);
 }
 async function wgInput(env, msg) {
   if (!env.DB || !msg.text || msg.text.startsWith("/")) return false;
@@ -4153,13 +4236,21 @@ async function wgInput(env, msg) {
     const ans = JSON.parse(g.ans);
     await run(env, `DELETE FROM wg WHERE chat_id = ?`, msg.chat.id);
     await send(env, msg.chat.id, `⏱ الوقت خلص. الإجابة كانت: <b>${esc(ans[0])}</b>`).catch(() => {});
-    return false;
+    return true;
   }
   if (ansKey(t) === "تخطي") return wgSkip(env, msg.chat.id, msg);
   if (g.kind === "hang" && /^[\u0621-\u064A]$/.test(t)) return hangGuess(env, msg, g, t);
   if (g.kind === "chain") return chainWord(env, msg, g, t);
   const ans = JSON.parse(g.ans);
-  if (!ans.some((a) => ansKey(a) === ansKey(t))) return false;
+  if (!ans.some((a) => ansKey(a) === ansKey(t))) {
+    // إجابة غلط: بنمسك الرسالة (مش بتعدي على الأوامر) وبنرد تنبيه خفيف
+    const w = await cooled(env, `wgwarn:${msg.chat.id}`, 4).catch(() => 0);
+    if (!w) {
+      const left = Math.max(1, Math.ceil((g.expires - Date.now()) / 1000));
+      await send(env, msg.chat.id, `❌ مش الإجابة الصح — جرّب تاني، فاضل <b>${left}</b> ثانية.`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
+    }
+    return true;
+  }
   const r = await run(env, `DELETE FROM wg WHERE chat_id = ? AND started = ?`, msg.chat.id, g.started);
   if (!(r && r.meta && r.meta.changes > 0)) return true;
   await addPoints(env, msg.chat.id, msg.from.id, g.pts).catch(() => {});
@@ -4171,12 +4262,23 @@ async function wgInput(env, msg) {
   await send(env, msg.chat.id, `🏆 <b>${esc(msg.from.first_name || "صاحبي")}</b> جاوب صح في ${secs} ثانية!\nالإجابة: <b>${esc(ans[0])}</b>\n${pl}`, [[{ text: "🔁 جولة تانية", callback_data: `p:xp:wn:${g.kind}` }]], { reply_to_message_id: msg.message_id }).catch(() => {});
   return true;
 }
-async function wgSkip(env, chatId, msg) {
+async function wgSkip(env, chatId, msg, started) {
   const g = await q1(env, `SELECT * FROM wg WHERE chat_id = ?`, chatId);
-  if (!g) return true;
-  await run(env, `DELETE FROM wg WHERE chat_id = ?`, chatId);
-  await send(env, chatId, `⏭ اتخطت. الإجابة كانت: <b>${esc(JSON.parse(g.ans)[0])}</b>`, [[{ text: "🔁 سؤال جديد", callback_data: `p:xp:wn:${g.kind}` }]]).catch(() => {});
-  return true;
+  if (!g) {
+    return send(env, chatId, `مفيش سؤال شغال دلوقتي 🙂\nابعت <code>اعلام</code> أو <code>عواصم</code> أو <code>حسبة</code> تبدأ واحد جديد.`,
+      [[{ text: "🚩 سؤال أعلام", callback_data: "p:xp:wn:flag" }, { text: "🏛 عواصم", callback_data: "p:xp:wn:cap" }]]).catch(() => {});
+  }
+  if (started && String(g.started) !== String(started)) {
+    const live = Date.now() < g.expires;
+    return send(env, chatId, live
+      ? `السؤال ده قديم خلاص — شوف آخر سؤال فوق 👆`
+      : `السؤال ده قديم خلاص.`).catch(() => {});
+  }
+  const ans = (() => { try { return JSON.parse(g.ans); } catch (_) { return []; } })();
+  await run(env, `DELETE FROM wg WHERE chat_id = ? AND started = ?`, chatId, g.started);
+  const late = Date.now() > g.expires;
+  return send(env, chatId, `${late ? "⏱ الوقت كان خلص" : "⏭ اتخطت"}. الإجابة كانت: <b>${esc(ans[0] || "؟")}</b>`,
+    [[{ text: "🔁 سؤال جديد", callback_data: `p:xp:wn:${g.kind}` }]]).catch(() => {});
 }
 const cmdScr = (env, msg) => xrGroupOnly(env, msg) || wgNew(env, msg, "scr");
 const cmdEmo = (env, msg) => xrGroupOnly(env, msg) || wgNew(env, msg, "emo");
@@ -4986,7 +5088,7 @@ async function cbExtras(env, cb, chatId, msgId, tgId, parts) {
   if (k === "ss" || k === "ssn") return cbSeason(env, cb, chatId, msgId, tgId, parts);
   const fakeMsg = { message_id: msgId, from: cb.from, chat: cb.message.chat, date: Math.floor(Date.now() / 1000), text: "" };
   if (k === "wn") { await answerCb(env, cb.id); return wgNew(env, fakeMsg, parts[2]); }
-  if (k === "wskip") { await answerCb(env, cb.id); return wgSkip(env, chatId, fakeMsg); }
+  if (k === "wskip") { await answerCb(env, cb.id); return wgSkip(env, chatId, fakeMsg, parts[2]); }
   if (k === "td") {
     await answerCb(env, cb.id);
     const sub = parts[2] || "t";
@@ -5210,20 +5312,21 @@ const DX2 = {
 /* ---- خمّن الكلمة (الجروب كله) ---- */
 const HANG_WORDS = WG_WORDS.concat(["قاهرة", "اسكندرية", "مصنع", "مهندس", "طبيب", "معلم", "كتاب", "قلم", "ساعة", "شباك", "سلم", "صاروخ", "دراجة", "مطعم", "شاطئ", "بحيرة", "حصان", "جمل", "أسد", "دولفين"]);
 const HANG_FACES = ["😀", "🙂", "😐", "😟", "😨", "😱", "💀"];
-function hangText(word, st) {
+function hangText(word, st, pts) {
   const shown = [...word].map((c) => (st.g.includes(normAr(c)) ? c : "＿")).join(" ");
   const wrong = st.g.filter((l) => ![...word].some((c) => normAr(c) === l));
-  return [`🔤 <b>خمّن الكلمة</b> ${HANG_FACES[Math.min(st.w, 6)]}`, LINE, `<b>${esc(shown)}</b>`, `الحروف الغلط: ${wrong.length ? esc(wrong.join(" ")) : "—"}  ·  الفرص: <b>${6 - st.w}</b>`, `<i>اكتب حرف واحد في رسالة، أو الكلمة كلها لو عرفتها.</i>`].join("\n");
+  return [`🔤 <b>خمّن الكلمة</b> ${HANG_FACES[Math.min(st.w, 6)]}`, LINE, `<b>${esc(shown)}</b>`, `الحروف الغلط: ${wrong.length ? esc(wrong.join(" ")) : "—"}  ·  الفرص: <b>${6 - st.w}</b>`, `<i>الإجابة الصح = +${pts || 15} نقاط · اكتب حرف واحد في رسالة، أو الكلمة كلها لو عرفتها.</i>`].join("\n");
 }
 async function hangStart(env, msg) {
   await xInit(env);
   const chatId = msg.chat.id, old = await q1(env, `SELECT * FROM wg WHERE chat_id = ?`, chatId);
   if (old && Date.now() < old.expires) return xrReply(env, msg, `في سؤال شغال دلوقتي 👆 جاوب عليه، أو اكتب <code>تخطي</code>.`);
   const word = xpick(HANG_WORDS), st = { g: [], w: 0 };
-  const r = await send(env, chatId, hangText(word, st), [[{ text: "⏭ تخطي", callback_data: "p:xp:wskip" }]]).catch(() => null);
-  await run(env, `INSERT INTO wg (chat_id, kind, ans, shown, msg_id, pts, expires, started) VALUES (?, 'hang', ?, ?, ?, 15, ?, ?)
-    ON CONFLICT(chat_id) DO UPDATE SET kind = 'hang', ans = excluded.ans, shown = excluded.shown, msg_id = excluded.msg_id, pts = 15, expires = excluded.expires, started = excluded.started`,
-    chatId, JSON.stringify([word]), JSON.stringify(st), r && r.message_id || null, Date.now() + 300000, Date.now());
+  const hpts = Math.min(60, Math.max(20, 20 + ([...word].length - 4) * 8));
+  const r = await send(env, chatId, hangText(word, st, hpts), [[{ text: "⏭ تخطي", callback_data: "p:xp:wskip" }]]).catch(() => null);
+  await run(env, `INSERT INTO wg (chat_id, kind, ans, shown, msg_id, pts, expires, started) VALUES (?, 'hang', ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(chat_id) DO UPDATE SET kind = 'hang', ans = excluded.ans, shown = excluded.shown, msg_id = excluded.msg_id, pts = excluded.pts, expires = excluded.expires, started = excluded.started`,
+    chatId, JSON.stringify([word]), JSON.stringify(st), r && r.message_id || null, hpts, Date.now() + 300000, Date.now());
 }
 async function hangGuess(env, msg, g, t) {
   const word = JSON.parse(g.ans)[0], st = JSON.parse(g.shown), L = normAr(t);
@@ -5238,17 +5341,17 @@ async function hangGuess(env, msg, g, t) {
     if (complete) {
       await addPoints(env, msg.chat.id, msg.from.id, g.pts).catch(() => {});
       const pl = await pointsLine(env, msg.chat.id, msg.from.id, g.pts);
-      if (g.msg_id) await edit(env, msg.chat.id, g.msg_id, hangText(word, st), []).catch(() => {});
+      if (g.msg_id) await edit(env, msg.chat.id, g.msg_id, hangText(word, st, g.pts), []).catch(() => {});
       await send(env, msg.chat.id, `🏆 <b>${esc(msg.from.first_name || "صاحبي")}</b> كمّل الكلمة: <b>${esc(word)}</b>\n${pl}`, [[{ text: "🔁 كلمة تانية", callback_data: "p:xp:wn:hang" }]]).catch(() => {});
       await achCheck(env, msg.chat.id, msg.from.id).catch(() => {});
     } else {
-      if (g.msg_id) await edit(env, msg.chat.id, g.msg_id, hangText(word, st), []).catch(() => {});
+      if (g.msg_id) await edit(env, msg.chat.id, g.msg_id, hangText(word, st, g.pts), []).catch(() => {});
       await send(env, msg.chat.id, `💀 الفرص خلصت. الكلمة كانت: <b>${esc(word)}</b>`, [[{ text: "🔁 كلمة تانية", callback_data: "p:xp:wn:hang" }]]).catch(() => {});
     }
     return true;
   }
   await run(env, `UPDATE wg SET shown = ?, expires = ? WHERE chat_id = ?`, JSON.stringify(st), Date.now() + 300000, msg.chat.id);
-  if (g.msg_id) await edit(env, msg.chat.id, g.msg_id, hangText(word, st), [[{ text: "⏭ تخطي", callback_data: "p:xp:wskip" }]]).catch(() => {});
+  if (g.msg_id) await edit(env, msg.chat.id, g.msg_id, hangText(word, st, g.pts), [[{ text: "⏭ تخطي", callback_data: "p:xp:wskip" }]]).catch(() => {});
   return true;
 }
 const cmdHang = (env, msg) => xrGroupOnly(env, msg) || hangStart(env, msg);
@@ -6503,6 +6606,8 @@ async function handlePrivate(env, msg) {
     return send(env, msg.chat.id, `الذكاء متوقف — مش بقرا صور دلوقتي 🙏\nاكتب <code>اوامر</code> تشوف الأوامر.`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
   }
   if (docOf(msg) && await handleDoc(env, msg)) return;
+  // سؤال شغال في الخاص؟ أي رسالة تتحسب إجابة قبل أي أمر
+  if (await wgInput(env, msg).catch(() => false)) return;
   const pc = plainCommand(text);
   const cmd = parseCommand(pc ? "/" + pc.name + (pc.args ? " " + pc.args : "") : text);
 
@@ -6535,7 +6640,7 @@ async function handlePrivate(env, msg) {
       return COMMANDS[cmd.name](env, msg, cmd.args);
     }
     const PLAY = ["trivia","dice","rps","xo","guess","end","quran","ayah","qsearch","adhkar","tasbih","file","files",
-      "ذاكرة","عجلة","عد_الايموجي","فلوسي","فلوسى","بنك","البنك","استثمار","استثمر","سرقه","سرقة","اسرق","شغل","اشتغل","حظي","حظ","كنز","هديتي","العاب","ألعاب","حسابي","حساب","تريفيا","اكس","حجر","نرد","خمن","عجلة","ذاكرة","عد_الايموجي","تحدي","بعثرة","اعلام","عواصم","حسبة","سباق","ماكينة","سلة","سهام","كورة","عملة","صراحة","تفضل","عمري_ما","صندوق","يانصيب","سلسلة_كلمات","قصة_جروب",
+      "ذاكرة","عجلة","عد_الايموجي","فلوسي","فلوسى","بنك","البنك","استثمار","استثمر","سرقه","سرقة","اسرق","شغل","اشتغل","حظي","حظ","كنز","هديتي","العاب","ألعاب","حسابي","حساب","تريفيا","اكس","حجر","نرد","خمن","عجلة","ذاكرة","عد_الايموجي","تحدي","بعثرة","اعلام","عواصم","حسبة","سباق","ايموجي","مشنقة","hang","تخمين","تحديات","سلسلة","ماكينة","سلة","سهام","كورة","عملة","صراحة","تفضل","عمري_ما","صندوق","يانصيب","سلسلة_كلمات","قصة_جروب",
       "تخيل","نص","حل","اشرح","wallet","top","shop","rank","ranks","بحث","search","تصدير","export","فاتني",
       "ماذا_فاتني","إعدادات_الذكاء","الخصوصية","privacy","يومي","daily",
       "استمع","سمع","تلاوة","قراء",
