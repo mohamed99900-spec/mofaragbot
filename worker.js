@@ -30,7 +30,7 @@ async function api(env, method, payload) {
     if (method === "getChatMember") {
       const uid = Number((payload && payload.user_id) || 0);
       const owners = String((env && env.ADMIN_IDS) || "").split(",").map((x) => Number(String(x).trim())).filter(Boolean);
-      const st = owners.includes(uid) ? "creator" : "member";
+      const st = owners.includes(uid) ? "creator" : (String(uid) === String(env.BOT_ID || "9066409106") ? "administrator" : "member");
       return { status: st, user: { id: uid, is_bot: false, first_name: "عضو" }, can_restrict_members: st !== "member", can_delete_messages: st !== "member", result: { status: st } };
     }
     return { message_id: 9000 + SIM.length, chat: { id: (payload && payload.chat_id) || 0, type: "private" }, date: Math.floor(Date.now() / 1000), status: "creator", user: { id: (payload && payload.user_id) || 0, is_bot: false, first_name: "محمد" }, document: { file_id: "sim-doc", file_size: 0 }, photo: [{ file_id: "sim-photo", file_size: 0 }], video: { file_id: "sim-vid", file_size: 0 }, result: { status: "creator" } };
@@ -2584,7 +2584,8 @@ async function cmdDice(env, msg) {
 /* ---------- حجر ورقة مقص ---------- */
 
 const RPS = ["✊ حجر", "✋ ورقة", "✌️ مقص"];
-const RPS_WIN = { 0: 1, 1: 2, 2: 0 };
+// 0=حجر 1=ورقة 2=مقص — حجر بيكسر مقص، مقص بيقص ورقة، ورقة بتلف حجر
+const RPS_WIN = { 0: 2, 2: 1, 1: 0 };
 
 async function cmdRps(env, msg) {
   if (await gameBusy(env, msg.chat.id, msg)) return;
@@ -2634,6 +2635,43 @@ async function cbRps(env, cb, chatId, msgId, tgId, parts) {
 
 const XO_WINS = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
 
+function xoWinnerOf(b) {
+  for (const w of XO_WINS) if (b[w[0]] !== "." && b[w[0]] === b[w[1]] && b[w[1]] === b[w[2]]) return b[w[0]];
+  return null;
+}
+
+// الكمبيوتر: minimax كامل — بيكسب لو يقدر، وبيسدّ لو لازم، وبينوّع بين الحركات المتساوية
+function xoAiMove(bStr) {
+  const b = String(bStr).split("");
+  const free = [];
+  for (let i = 0; i < 9; i++) if (b[i] === ".") free.push(i);
+  if (!free.length) return -1;
+  const val = (bb, depth, turn) => {
+    const w = xoWinnerOf(bb);
+    if (w === "O") return 10 - depth;
+    if (w === "X") return depth - 10;
+    if (bb.indexOf(".") < 0) return 0;
+    let best = turn === "O" ? -Infinity : Infinity;
+    for (let i = 0; i < 9; i++) {
+      if (bb[i] !== ".") continue;
+      bb[i] = turn;
+      const v = val(bb, depth + 1, turn === "O" ? "X" : "O");
+      bb[i] = ".";
+      if (turn === "O") { if (v > best) best = v; } else if (v < best) best = v;
+    }
+    return best;
+  };
+  let bestScore = -Infinity, picks = [];
+  for (const i of free) {
+    b[i] = "O";
+    const v = val(b, 0, "X");
+    b[i] = ".";
+    if (v > bestScore) { bestScore = v; picks = [i]; }
+    else if (v === bestScore) picks.push(i);
+  }
+  return picks[Math.floor(Math.random() * picks.length)];
+}
+
 function xoView(st) {
   const b = st.b;
   const cell = (i) => (b[i] === "." ? "·" : b[i]);
@@ -2641,17 +2679,23 @@ function xoView(st) {
     row.map((i) => ({ text: cell(i), callback_data: `p:xo:${i}` })));
   kb.push([{ text: "⏹ إنهاء", callback_data: "p:end" }]);
   const who = st.turn === 1 ? "X" : "O";
+  const head = st.ai
+    ? `<b>إكس أو</b> · انت <b>X</b> · الكمبيوتر <b>O</b>`
+    : `<b>إكس أو</b> · دور <b>${who}</b>`;
   const text = [
-    `<b>إكس أو</b> · دور <b>${who}</b>`,
+    head,
     LINE,
-    st.note || `اضغط على خانة. أول واحد يبدأ X.`,
+    st.note || (st.ai ? `دورك — اضغط على خانة.` : `اضغط على خانة. أول واحد يبدأ X.`),
   ].join("\n");
   return { text, kb };
 }
 
 async function cmdXo(env, msg) {
   if (await gameBusy(env, msg.chat.id, msg)) return;
-  const st = { b: ".........", turn: 1, x: null, o: null, note: "" };
+  const priv = msg.chat.type === "private";
+  const st = priv
+    ? { b: ".........", turn: 1, x: msg.from.id, o: "ai", ai: true, note: "انت X والكمبيوتر O — ابدأ انت." }
+    : { b: ".........", turn: 1, x: null, o: null, note: "" };
   const v = xoView(st);
   let mid = null;
   try { const r = await send(env, msg.chat.id, v.text, v.kb); mid = r && r.message_id; } catch (_) {}
@@ -2696,6 +2740,33 @@ async function cbXo(env, cb, chatId, msgId, tgId, parts) {
     await answerCb(env, cb.id, "تعادل");
     return edit(env, chatId, msgId, [`<b>إكس أو</b>`, LINE, `تعادل 🤝`].join("\n"),
       [[{ text: "لعبة جديدة", callback_data: "p:xo:new" }]]);
+  }
+  if (st.ai) {
+    const ai = xoAiMove(st.b);
+    if (ai >= 0) {
+      const a2 = st.b.split("");
+      a2[ai] = "O";
+      st.b = a2.join("");
+      const w2 = xoWinnerOf(a2);
+      if (w2 === "O") {
+        await gameEnd(env, chatId);
+        await answerCb(env, cb.id, "الكمبيوتر كسب 🤖");
+        return edit(env, chatId, msgId,
+          [`<b>إكس أو</b>`, LINE, `كسب الكمبيوتر 🤖`, ``, `<i>جرّب تاني — هتلاقيه صعب.</i>`].join("\n"),
+          [[{ text: "لعبة جديدة", callback_data: "p:xo:new" }]]);
+      }
+      if (!st.b.includes(".")) {
+        await gameEnd(env, chatId);
+        await answerCb(env, cb.id, "تعادل");
+        return edit(env, chatId, msgId, [`<b>إكس أو</b>`, LINE, `تعادل 🤝`].join("\n"),
+          [[{ text: "لعبة جديدة", callback_data: "p:xo:new" }]]);
+      }
+    }
+    st.turn = 1;
+    const v2 = xoView(st);
+    await gameSave(env, chatId, "xo", st, msgId);
+    await answerCb(env, cb.id);
+    return edit(env, chatId, msgId, v2.text, v2.kb);
   }
   st.turn = st.turn === 1 ? 2 : 1;
   const v = xoView(st);
@@ -3367,6 +3438,7 @@ async function xInit(env) {
     `CREATE TABLE IF NOT EXISTS notes (chat_id INTEGER, name TEXT, body TEXT, by_id INTEGER, updated_at INTEGER, PRIMARY KEY(chat_id, name))`,
     `CREATE TABLE IF NOT EXISTS quotes (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, text TEXT, who TEXT, by_id INTEGER, created_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS sched (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, at INTEGER, every INTEGER DEFAULT 0, text TEXT, by_id INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS gtimer (chat_id INTEGER PRIMARY KEY, action TEXT, at INTEGER, by_id INTEGER)`,
     `CREATE TABLE IF NOT EXISTS rem (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, uid INTEGER, name TEXT, at INTEGER, text TEXT, done INTEGER DEFAULT 0, created_at INTEGER)`,
     `CREATE TABLE IF NOT EXISTS bday (chat_id INTEGER, tg_id INTEGER, md TEXT, name TEXT, PRIMARY KEY(chat_id, tg_id))`,
     `CREATE TABLE IF NOT EXISTS lott (chat_id INTEGER, tg_id INTEGER, tickets INTEGER DEFAULT 0, PRIMARY KEY(chat_id, tg_id))`,
@@ -3855,6 +3927,7 @@ async function runCron(env) {
   await remCron(env).catch(() => {});
   await duelRemind(env, DUEL_REMIND_MS).catch(() => {});
   await duelExpire(env, DUEL_PENDING_MS).catch(() => {});
+  await grpTimerCron(env).catch(() => {});
   const nowT = Date.now();
   // بطولة اتفتح تسجيلها ومحدش بدأها، أو بطولة واقفة يوم كامل: بنقفلها عشان متقفلش الجروب
   const staleReg = await qa(env, `SELECT id, chat_id, msg_id FROM tours WHERE status = 'reg' AND created_at < ?`, nowT - 3600000).catch(() => []);
@@ -5135,7 +5208,10 @@ async function cbPlay(env, cb, chatId, msgId, tgId, data) {
   if (action === "rps") return cbRps(env, cb, chatId, msgId, tgId, parts);
   if (action === "xo") {
     if (parts[1] === "new") {
-      const st = { b: ".........", turn: 1, x: null, o: null, note: "" };
+      const privX = cb.message.chat.type === "private";
+      const st = privX
+        ? { b: ".........", turn: 1, x: tgId, o: "ai", ai: true, note: "انت X والكمبيوتر O — ابدأ انت." }
+        : { b: ".........", turn: 1, x: null, o: null, note: "" };
       const v = xoView(st);
       await gameSave(env, chatId, "xo", st, msgId);
       await answerCb(env, cb.id);
@@ -5764,6 +5840,11 @@ async function handleGroup(env, msg) {
   // مؤقتات: التحقق البشري والقفل المجدول بيتنفذوا مع أول حركة في الجروب
   await captchaSweep(env, chatId).catch(() => {});
   await closeSweep(env, chatId, grp).catch(() => {});
+  // فتح/قفل الجروب بمؤقت: «افتح الجروب 12 ساعة» / «اقفل الجروب 12 ساعة»
+  if (msg.from && !msg.from.is_bot && msg.text) {
+    const gtReq = groupTimerPhrase(msg.text);
+    if (gtReq) return cmdGroupTimer(env, msg, gtReq);
+  }
 
   // قفل البوتات: أي بوت غيري بيتمدى
   if (msg.from && msg.from.is_bot && grp.lock_bots && String(msg.from.id) !== String(env.BOT_ID || "")) {
@@ -7711,6 +7792,116 @@ async function cmdOpen(env, msg) {
   return send(env, msg.chat.id, `🔓 <b>الجروب اتفتح</b>`);
 }
 
+/* ---------- فتح/قفل الجروب بمؤقت يحدده الأدمن ---------- */
+const OPEN_PERMS = {
+  can_send_messages: true, can_send_audios: true, can_send_documents: true, can_send_photos: true,
+  can_send_videos: true, can_send_video_notes: true, can_send_voice_notes: true, can_send_polls: true,
+  can_send_other_messages: true, can_add_web_page_previews: true, can_invite_users: true,
+};
+const CLOSE_PERMS = { can_send_messages: false };
+
+async function gtInit(env) {
+  if (!env.DB) return;
+  await run(env, `CREATE TABLE IF NOT EXISTS gtimer (chat_id INTEGER PRIMARY KEY, action TEXT, at INTEGER, by_id INTEGER)`).catch(() => {});
+}
+
+// مدة بالعربي: «12 ساعة» «12س» «30 دقيقة» «نص ساعة» «ساعتين» «يوم» «90» (دقايق لو الرقم لوحده)
+function parseDurAr(input) {
+  let s = String(input == null ? "" : input)
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
+  s = normAr(s).replace(/ئ/g, "ي").replace(/[.,،]/g, " ").replace(/\s+/g, " ").trim();
+  if (!s) return 0;
+  const unitSec = (u) => {
+    if (!u) return 60;
+    if (/^(ثانيه|ثواني|ثوان|ث|sec|s)$/.test(u)) return 1;
+    if (/^(دقيقه|دقيقتين|دقايق|دقائق|د|m|min|mins|minute)$/.test(u)) return 60;
+    if (/^(ساعه|ساعتين|ساعات|س|h|hr|hour)$/.test(u)) return 3600;
+    if (/^(يوم|يومين|ايام|ي|d|day)$/.test(u)) return 86400;
+    return 0;
+  };
+  const frac = { "نص": 0.5, "تلت": 1 / 3, "ثلث": 1 / 3, "ربع": 0.25, "ساعتين": 2, "يومين": 2, "دقيقتين": 2 };
+  const toks = s.split(" ").filter(Boolean);
+  let total = 0;
+  for (let i = 0; i < toks.length; i++) {
+    const tk = toks[i];
+    let n = null, unit = null;
+    const m = tk.match(/^(\d+)([^\d]*)$/);
+    if (m) { n = parseInt(m[1], 10); unit = m[2] || null; }
+    else if (frac[tk] !== undefined) { n = frac[tk]; if (/^(ساعتين|يومين|دقيقتين)$/.test(tk)) unit = tk; }
+    else if (unitSec(tk)) { n = 1; unit = tk; }
+    if (n === null) continue;
+    if (!unit && toks[i + 1] && unitSec(toks[i + 1])) { unit = toks[i + 1]; i++; }
+    const sec = unitSec(unit);
+    if (!sec) continue;
+    total += n * sec;
+  }
+  return Math.floor(total);
+}
+
+// «افتح الجروب 12 ساعة» / «اقفل الجروب 30 دقيقة» / «الجروب يقفل بعد ساعتين»
+function groupTimerPhrase(text) {
+  const raw = String(text || "").trim();
+  if (!raw || raw.startsWith("/")) return null;
+  const s = normAr(raw).replace(/ئ/g, "ي");
+  let m = s.match(/^(?:يا )?(افتح|فتح|اقفل|قفل|اغلق|غلق) (?:ال)?(?:جروب|شات|مجموعه|جروپ)(?: |$)(.*)$/);
+  if (m) return { action: /^(افتح|فتح)$/.test(m[1]) ? "open" : "close", rest: (m[2] || "").trim() };
+  m = s.match(/^(?:ال)?(?:جروب|شات|مجموعه) (يفتح|يتفتح|يقفل|يتقفل)(?: بعد)?(?: |$)(.*)$/);
+  if (m) return { action: /^(يفتح|يتفتح)$/.test(m[1]) ? "open" : "close", rest: (m[2] || "").trim() };
+  return null;
+}
+
+async function cmdGroupTimer(env, msg, req) {
+  const g = await guard(env, msg, "restrict");
+  if (!g.ok) return send(env, msg.chat.id, g.why).catch(() => {});
+  const bc = await botCan(env, msg.chat.id, "restrict");
+  if (!bc.ok) return send(env, msg.chat.id, bc.why).catch(() => {});
+  await gtInit(env);
+  const secs = parseDurAr(req.rest);
+  const open = req.action === "open";
+  let errTxt = "";
+  try { await api(env, "setChatPermissions", { chat_id: msg.chat.id, permissions: open ? OPEN_PERMS : CLOSE_PERMS }); }
+  catch (e) { errTxt = String((e && e.message) || e).slice(0, 200); }
+  if (errTxt) {
+    await run(env, `INSERT INTO errors (tg_id, kind, detail) VALUES (?, ?, ?)`, msg.from.id, "grp:timer", errTxt).catch(() => {});
+    return send(env, msg.chat.id, `مقدرتش أعدّل صلاحيات الجروب.\n<code>${esc(errTxt)}</code>`).catch(() => {});
+  }
+  await setGroup(env, msg.chat.id, "close_at", 0).catch(() => {});
+  if (secs > 0) {
+    const at = Date.now() + secs * 1000;
+    await run(env, `INSERT INTO gtimer (chat_id, action, at, by_id) VALUES (?, ?, ?, ?)
+      ON CONFLICT(chat_id) DO UPDATE SET action = excluded.action, at = excluded.at, by_id = excluded.by_id`,
+      msg.chat.id, open ? "close" : "open", at, msg.from.id).catch(() => {});
+    const when = humanDuration(secs);
+    const txt = open
+      ? `🔓 <b>الجروب اتفتح</b>\nهيتقفل تلقائيًا بعد <b>${when}</b>.`
+      : `🔒 <b>الجروب اتقفل</b>\nهيتفتح تلقائيًا بعد <b>${when}</b>.`;
+    return send(env, msg.chat.id, txt).catch(() => {});
+  }
+  await run(env, `DELETE FROM gtimer WHERE chat_id = ?`, msg.chat.id).catch(() => {});
+  return send(env, msg.chat.id, open ? `🔓 <b>الجروب اتفتح</b> — من غير مؤقت.` : `🔒 <b>الجروب اتقفل</b> — من غير مؤقت.`).catch(() => {});
+}
+
+async function grpTimerCron(env) {
+  if (!env.DB) return;
+  await gtInit(env);
+  const now = Date.now();
+  const due = await qa(env, `SELECT * FROM gtimer WHERE at <= ? ORDER BY at LIMIT 20`, now).catch(() => []);
+  for (const t of due) {
+    const d = await run(env, `DELETE FROM gtimer WHERE chat_id = ? AND at = ?`, t.chat_id, t.at).catch(() => null);
+    if (!(d && d.meta && d.meta.changes > 0)) continue;
+    const open = t.action === "open";
+    let errTxt = "";
+    try { await api(env, "setChatPermissions", { chat_id: t.chat_id, permissions: open ? OPEN_PERMS : CLOSE_PERMS }); }
+    catch (e) { errTxt = String((e && e.message) || e).slice(0, 200); }
+    await setGroup(env, t.chat_id, "close_at", 0).catch(() => {});
+    if (errTxt) { await run(env, `INSERT INTO errors (tg_id, kind, detail) VALUES (?, ?, ?)`, null, "grp:timer", errTxt).catch(() => {}); continue; }
+    await send(env, t.chat_id, open
+      ? `🔓 <b>الجروب اتفتح في معاده</b>\nالوقت خلص — الكلام متاح للكل تاني.`
+      : `🔒 <b>الجروب اتقفل في معاده</b>\nالوقت خلص — اكتب «افتح الجروب» لو عايز ترجع الكلام.`).catch(() => {});
+  }
+}
+
 async function closeSweep(env, chatId, grp) {
   if (!grp || !grp.close_at) return;
   if (Date.now() < grp.close_at) return;
@@ -7894,6 +8085,14 @@ export default {
           results.push({ cb: d, err, n: out.length, out: out.map((x) => ({ m: x.m, txt: String((x.p && (x.p.text || x.p.caption)) || "").replace(/<[^>]+>/g, "").slice(0, 220), kb: (x.p && x.p.reply_markup && x.p.reply_markup.inline_keyboard || []).map((r) => r.map((b) => b.text + (b.url ? "→" + b.url : "")).join(" | ")).slice(0, 8) })) });
         }
         return json({ ok: true, count: results.length, results });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "gtimer") {
+        const before = await qa(env, `SELECT chat_id, action, at FROM gtimer ORDER BY at`).catch(() => []);
+        SIM = [];
+        await grpTimerCron(env);
+        const out = SIM; SIM = null;
+        const after = await qa(env, `SELECT chat_id, action, at FROM gtimer ORDER BY at`).catch(() => []);
+        return json({ ok: true, before, after, out: out.map((x) => ({ m: x.m, p: x.p, txt: String((x.p && x.p.text) || "").slice(0, 200) })) });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "sim2") {
         const steps = url.searchParams.getAll("step");
