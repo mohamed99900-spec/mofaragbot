@@ -6287,6 +6287,7 @@ function menuKb(staff) {
     [{ text: "📖 القرآن الكريم", callback_data: "m:s:quran" }, { text: "🎮 الألعاب", callback_data: "m:s:games" }],
     [{ text: "💰 النقاط والترتيب", callback_data: "m:s:points" }, { text: "🤖 الذكاء الاصطناعي", callback_data: "m:s:ai" }],
     [{ text: "🧰 الأدوات", callback_data: "m:s:tools" }],
+    [{ text: "📺 القنوات", callback_data: "s:channels" }],
   ];
   if (staff) rows.push([{ text: "🛡 الإدارة والحماية", callback_data: "m:s:admin" }]);
   rows.push([{ text: "📋 الأوامر", callback_data: "m:help" }, { text: "🔒 الخصوصية", callback_data: "m:priv" }, { text: "ℹ️ عن البوت", callback_data: "m:s:about" }]);
