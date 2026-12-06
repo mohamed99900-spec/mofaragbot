@@ -7845,10 +7845,14 @@ function groupTimerPhrase(text) {
   if (!raw || raw.startsWith("/")) return null;
   const s = normAr(raw).replace(/ئ/g, "ي");
   let m = s.match(/^(?:يا )?(افتح|فتح|اقفل|قفل|اغلق|غلق) (?:ال)?(?:جروب|شات|مجموعه|جروپ)(?: |$)(.*)$/);
-  if (m) return { action: /^(افتح|فتح)$/.test(m[1]) ? "open" : "close", rest: (m[2] || "").trim() };
-  m = s.match(/^(?:ال)?(?:جروب|شات|مجموعه) (يفتح|يتفتح|يقفل|يتقفل)(?: بعد)?(?: |$)(.*)$/);
-  if (m) return { action: /^(يفتح|يتفتح)$/.test(m[1]) ? "open" : "close", rest: (m[2] || "").trim() };
-  return null;
+  if (!m) m = s.match(/^(?:ال)?(?:جروب|شات|مجموعه) (يفتح|يتفتح|يقفل|يتقفل)(?: |$)(.*)$/);
+  if (!m) return null;
+  let rest = (m[2] || "").trim();
+  // «بعد» معناها مؤجل: الجروب يفضل زي ما هو والمؤقت ينفذ بعد المدة
+  let delayed = false;
+  const dm = rest.match(/^بعد(?: |$)(.*)$/);
+  if (dm) { delayed = true; rest = (dm[1] || "").trim(); }
+  return { action: /^(افتح|فتح|يفتح|يتفتح)$/.test(m[1]) ? "open" : "close", rest, delayed };
 }
 
 async function cmdGroupTimer(env, msg, req) {
@@ -7859,23 +7863,43 @@ async function cmdGroupTimer(env, msg, req) {
   await gtInit(env);
   const secs = parseDurAr(req.rest);
   const open = req.action === "open";
-  let errTxt = "";
-  try { await api(env, "setChatPermissions", { chat_id: msg.chat.id, permissions: open ? OPEN_PERMS : CLOSE_PERMS }); }
-  catch (e) { errTxt = String((e && e.message) || e).slice(0, 200); }
-  if (errTxt) {
-    await run(env, `INSERT INTO errors (tg_id, kind, detail) VALUES (?, ?, ?)`, msg.from.id, "grp:timer", errTxt).catch(() => {});
-    return send(env, msg.chat.id, `مقدرتش أعدّل صلاحيات الجروب.\n<code>${esc(errTxt)}</code>`).catch(() => {});
+  const delayed = !!req.delayed;
+  if (!secs) {
+    // مؤجل من غير مدة ملهاش معنى
+    if (delayed) return send(env, msg.chat.id, `اكتب المدة كمان: «${open ? "افتح" : "اقفل"} الجروب بعد ١٢ ساعة».`).catch(() => {});
   }
-  await setGroup(env, msg.chat.id, "close_at", 0).catch(() => {});
+  let errTxt = "";
+  // المؤجل: مش بنغيّر حالة الجروب دلوقتي — بنسجّل المؤقت بس
+  if (!delayed) {
+    try { await api(env, "setChatPermissions", { chat_id: msg.chat.id, permissions: open ? OPEN_PERMS : CLOSE_PERMS }); }
+    catch (e) { errTxt = String((e && e.message) || e).slice(0, 200); }
+    if (errTxt) {
+      await run(env, `INSERT INTO errors (tg_id, kind, detail) VALUES (?, ?, ?)`, msg.from.id, "grp:timer", errTxt).catch(() => {});
+      return send(env, msg.chat.id, `مقدرتش أعدّل صلاحيات الجروب.\n<code>${esc(errTxt)}</code>`).catch(() => {});
+    }
+    await setGroup(env, msg.chat.id, "close_at", 0).catch(() => {});
+  }
   if (secs > 0) {
     const at = Date.now() + secs * 1000;
+    // المؤجل: بننفذ نفس الأمر بعد المدة. الفوري: بننفذ العكس (فتح دلوقتي ← قفل بعد المدة)
+    const nextAction = delayed ? (open ? "open" : "close") : (open ? "close" : "open");
     await run(env, `INSERT INTO gtimer (chat_id, action, at, by_id) VALUES (?, ?, ?, ?)
       ON CONFLICT(chat_id) DO UPDATE SET action = excluded.action, at = excluded.at, by_id = excluded.by_id`,
-      msg.chat.id, open ? "close" : "open", at, msg.from.id).catch(() => {});
+      msg.chat.id, nextAction, at, msg.from.id).catch(() => {});
     const when = humanDuration(secs);
-    const txt = open
-      ? `🔓 <b>الجروب اتفتح</b>\nهيتقفل تلقائيًا بعد <b>${when}</b>.`
-      : `🔒 <b>الجروب اتقفل</b>\nهيتفتح تلقائيًا بعد <b>${when}</b>.`;
+    const cairo = new Date(at + 2 * 3600000);
+    const hh = cairo.getUTCHours(), mm = cairo.getUTCMinutes();
+    const clock = `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, "0")} ${hh < 12 ? "ص" : "م"}`;
+    let txt;
+    if (delayed) {
+      txt = open
+        ? `⏰ تمام — هفتح الجروب بعد <b>${when}</b> (حوالي <b>${clock}</b> بتوقيت القاهرة).\nالجروب هيفضل زي ما هو لحد المعاد.`
+        : `⏰ تمام — هقفل الجروب بعد <b>${when}</b> (حوالي <b>${clock}</b> بتوقيت القاهرة).\nالجروب هيفضل زي ما هو لحد المعاد.`;
+    } else {
+      txt = open
+        ? `🔓 <b>الجروب اتفتح</b>\nهيتقفل تلقائيًا بعد <b>${when}</b>.`
+        : `🔒 <b>الجروب اتقفل</b>\nهيتفتح تلقائيًا بعد <b>${when}</b>.`;
+    }
     return send(env, msg.chat.id, txt).catch(() => {});
   }
   await run(env, `DELETE FROM gtimer WHERE chat_id = ?`, msg.chat.id).catch(() => {});
@@ -8085,6 +8109,23 @@ export default {
           results.push({ cb: d, err, n: out.length, out: out.map((x) => ({ m: x.m, txt: String((x.p && (x.p.text || x.p.caption)) || "").replace(/<[^>]+>/g, "").slice(0, 220), kb: (x.p && x.p.reply_markup && x.p.reply_markup.inline_keyboard || []).map((r) => r.map((b) => b.text + (b.url ? "→" + b.url : "")).join(" | ")).slice(0, 8) })) });
         }
         return json({ ok: true, count: results.length, results });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "gtperm") {
+        // تجربة آمنة: بنقرا صلاحيات الجروب الحالية وبنبعتها تاني زي ما هي (مفيش أي تغيير في الحالة)
+        const gs = await qa(env, `SELECT chat_id, title FROM groups WHERE title IS NOT NULL LIMIT 10`).catch(() => []);
+        const keys = ["can_send_messages","can_send_audios","can_send_documents","can_send_photos","can_send_videos","can_send_video_notes","can_send_voice_notes","can_send_polls","can_send_other_messages","can_add_web_page_previews","can_invite_users","can_pin_messages","can_change_info"];
+        const out = [];
+        for (const g of gs) {
+          let cur = null, got = null;
+          try { const c = await api(env, "getChat", { chat_id: g.chat_id }); cur = c.permissions || null; got = "ok"; }
+          catch (e) { got = String((e && e.message) || e).slice(0, 140); }
+          const same = {};
+          if (cur) for (const k of keys) if (cur[k] !== undefined) same[k] = cur[k];
+          let setRes = null;
+          if (cur) { try { await api(env, "setChatPermissions", { chat_id: g.chat_id, permissions: same }); setRes = "accepted"; } catch (e) { setRes = String((e && e.message) || e).slice(0, 180); } }
+          out.push({ chat: g.chat_id, title: String(g.title || "").slice(0, 24), get: got, open: cur ? !!cur.can_send_messages : null, set: setRes });
+        }
+        return json({ ok: true, groups: out });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "gtimer") {
         const before = await qa(env, `SELECT chat_id, action, at FROM gtimer ORDER BY at`).catch(() => []);
