@@ -2873,6 +2873,7 @@ async function cmdDuel(env, msg, args) {
       [{ text: "🎲 نرد", callback_data: `p:dl:k:dice:${me.id}:${who}` }, { text: "🎯 سؤال وجواب", callback_data: `p:dl:k:trv:${me.id}:${who}` }],
       [{ text: "🔴 أربعة في صف", callback_data: `p:dl:k:c4:${me.id}:${who}` }, { text: "🚢 معركة السفن", callback_data: `p:dl:k:ship:${me.id}:${who}` }],
       [{ text: "♟ شطرنج", callback_data: `p:dl:k:chess:${me.id}:${who}` }],
+      [{ text: "👥 اختار الخصم من الجروب", callback_data: `p:dl:o:${me.id}` }],
       [{ text: "⏹ إلغاء", callback_data: `p:dl:x:${me.id}` }],
     ];
     return send(env, chatId, `⚔️ <b>تحدي</b>\n${LINE}\n${esc(me.first_name)}، اختار اللعبة${tgt ? ` اللي هتتحدى بيها <b>${esc(tgt.name)}</b>` : " (التحدي مفتوح لأي حد)"}:`,
@@ -3045,6 +3046,36 @@ async function cbDuel(env, cb, chatId, msgId, tgId, parts) {
     if (String(tgId) !== parts[2]) return answerCb(env, cb.id, "الزر ده لصاحب التحدي");
     await answerCb(env, cb.id); return edit(env, chatId, msgId, "اتلغى 👌", []).catch(() => {});
   }
+  if (act === "o") { // قائمة الخصوم من اللي اتكلموا في الجروب
+    if (String(tgId) !== parts[2]) return answerCb(env, cb.id, "الأزرار دي لصاحب الأمر");
+    const me = Number(parts[2]);
+    const rows = (await qa(env, `SELECT tg_id, name FROM cpeople WHERE chat_id = ? AND tg_id != ? ORDER BY last_at DESC LIMIT 6`, chatId, me).catch(() => []))
+      .filter((r) => r && r.name);
+    await answerCb(env, cb.id);
+    if (!rows.length) return edit(env, chatId, msgId, `⚔️ <b>تحدي</b>\n${LINE}\nلسه محدش اتكلم في الجروب غيرك. سيبها مفتوحة لأي حد، أو خلي حد يبعت رسالة الأول.`,
+      [[{ text: "🌍 مفتوح لأي حد", callback_data: `p:dl:q:0:${me}` }], [{ text: "⏹ إلغاء", callback_data: `p:dl:x:${me}` }]]).catch(() => {});
+    const kb = [];
+    for (let i = 0; i < rows.length; i += 2)
+      kb.push(rows.slice(i, i + 2).map((r) => ({ text: "👤 " + String(r.name).slice(0, 18), callback_data: `p:dl:q:${r.tg_id}:${me}` })));
+    kb.push([{ text: "🌍 مفتوح لأي حد", callback_data: `p:dl:q:0:${me}` }]);
+    kb.push([{ text: "⏹ إلغاء", callback_data: `p:dl:x:${me}` }]);
+    return edit(env, chatId, msgId, `⚔️ <b>تحدي</b>\n${LINE}\n${esc(cb.from.first_name || "صاحبي")}، اختار مين تلعب معاه:`, kb).catch(() => {});
+  }
+  if (act === "q") { // اختيار اللعبة بعد ما اختار الخصم
+    const who = Number(parts[2]) || 0, me = Number(parts[3]);
+    if (String(tgId) !== parts[3]) return answerCb(env, cb.id, "الأزرار دي لصاحب الأمر");
+    let nm = "";
+    if (who) { const cp = await q1(env, `SELECT name FROM cpeople WHERE chat_id = ? AND tg_id = ?`, chatId, who).catch(() => null); nm = (cp && cp.name) || ""; }
+    await answerCb(env, cb.id);
+    const kb = [
+      [{ text: "❌ إكس أو", callback_data: `p:dl:k:xo:${me}:${who}` }, { text: "✊ حجر ورقة مقص", callback_data: `p:dl:k:rps:${me}:${who}` }],
+      [{ text: "🎲 نرد", callback_data: `p:dl:k:dice:${me}:${who}` }, { text: "🎯 سؤال وجواب", callback_data: `p:dl:k:trv:${me}:${who}` }],
+      [{ text: "🔴 أربعة في صف", callback_data: `p:dl:k:c4:${me}:${who}` }, { text: "🚢 معركة السفن", callback_data: `p:dl:k:ship:${me}:${who}` }],
+      [{ text: "♟ شطرنج", callback_data: `p:dl:k:chess:${me}:${who}` }],
+      [{ text: "⏹ إلغاء", callback_data: `p:dl:x:${me}` }],
+    ];
+    return edit(env, chatId, msgId, `⚔️ <b>تحدي</b>\n${LINE}\n${esc(cb.from.first_name || "صاحبي")}، اختار اللعبة${nm ? ` اللي هتتحدى بيها <b>${esc(nm)}</b>` : " (مفتوح لأي حد)"}:`, kb).catch(() => {});
+  }
   if (act === "k") { // اختيار اللعبة من صاحب الأمر
     const kind = parts[2], chal = Number(parts[3]), who = Number(parts[4]);
     if (!DUEL_KINDS[kind]) return answerCb(env, cb.id);
@@ -3053,8 +3084,9 @@ async function cbDuel(env, cb, chatId, msgId, tgId, parts) {
     let tgt = null;
     if (who) {
       if (await duelBusyUser(env, chatId, who)) return answerCb(env, cb.id, "الخصم في تحدي تاني");
+      const cp = await q1(env, `SELECT name FROM cpeople WHERE chat_id = ? AND tg_id = ?`, chatId, who).catch(() => null);
       const u = await q1(env, `SELECT first_name, username FROM users WHERE tg_id = ?`, who);
-      let nm = u && (u.first_name || u.username);
+      let nm = (cp && cp.name) || (u && (u.first_name || u.username));
       if (!nm) { const m = await api(env, "getChatMember", { chat_id: chatId, user_id: who }).catch(() => null); nm = m && m.user && (m.user.first_name || m.user.username); }
       tgt = { id: who, name: nm || "عضو" };
     }
