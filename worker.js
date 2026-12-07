@@ -3319,8 +3319,8 @@ async function cmdSetBal(env, msg, args) {
   const zero = /^(0|تصفير|صفر)$/.test(String(args || "").trim());
   const nB = zero ? 0n : clampB(xrBig(args));
   if (!zero && !(nB > 0n)) return xrReply(env, msg, `اكتب المبلغ: <code>رصيد 100000000</code> أو <code>رصيد تصفير</code>.`);
-  // سقف ١٠٠ مليون — أرقام أكبر من كده بتخرب الاقتصاد (حصلت فعلًا برصيد ١٠٠ تريليون)
-  if (nB > 100000000n) return xrReply(env, msg, `أقصى رصيد يتظبط <b>100,000,000</b>. الرقم ده أكبر من كده وبيخرب الاقتصاد.`);
+  // سقف أمان عالي بس: رصيد محمد في الشات الخاص ١٠٠ تريليون ومفروض يفضل، والقيمة دي مسموحة
+  if (nB > 1000000000000000n) return xrReply(env, msg, `أقصى رصيد يتظبط <b>1,000,000,000,000,000</b>.`);
   const chatId = msg.chat.id, tgId = msg.from.id;
   await run(env, `INSERT INTO points (chat_id, tg_id, points, spent, last_earn, last_daily) VALUES (?, ?, ?, 0, 0, 0)
     ON CONFLICT(chat_id, tg_id) DO UPDATE SET points = excluded.points`, chatId, tgId, nB.toString()).catch(() => {});
@@ -4472,7 +4472,8 @@ async function cmdAdjust(env, msg, args, sign) {
   if (!(await isStaff(env, msg.chat.id, msg.from.id))) return xrReply(env, msg, `الأمر ده للأدمنز بس.`);
   const tgt = await duelTarget(env, msg); const n = xrNum(args);
   if (!tgt || tgt.unknown || !n) return xrReply(env, msg, `رد على رسالة العضو واكتب المبلغ. مثال: <code>/${sign > 0 ? "اضف" : "خصم"} 100</code>`);
-  if (n > 100000000) return xrReply(env, msg, `أقصى مبلغ في المرة <b>100,000,000</b> نقطة.`);
+  // السقف لكل الأعضاء ما عدا رصيد المالك نفسه
+  if (n > 100000000 && !isOwner(env, tgt.id)) return xrReply(env, msg, `أقصى مبلغ في المرة <b>100,000,000</b> نقطة.`);
   if (sign > 0) await addPoints(env, msg.chat.id, tgt.id, n);
   else await run(env, `UPDATE points SET points = MAX(0, points - ?) WHERE chat_id = ? AND tg_id = ?`, n, msg.chat.id, tgt.id);
   await xrLog(env, msg.chat.id, sign > 0 ? "admin_add" : "admin_take", msg.from.id, tgt.id, n);
@@ -6610,7 +6611,7 @@ function plainIndex() {
 
 // أوامر بتاخد كلام بعدها (كتم 10m / قرآن الكهف / تنظيف 20)
 const PLAIN_ARG = new Set(["تحدي","تحدى","كتم","تنظيف","قرآن","ايه","بحث_قران","ملف","رتبة","اقصى_حروف","اقصى_ايموجي","كلمات",
-  "استمع","سمع","تلاوة","قراء","صراحة","استفتاء","ميلادي","مدينتي","المدينة","فكرني","ذكرني","city","remind","تنبيه","تنبيه_الصلاة","طقس","مذاكرة","بومودورو","study","pomo","حظ","حظي","حظك","استثمار","استثمر","هدية","هديه","هديتي","حول","تحويل","تبرع","مزاد","بيع","رهان","رصيد","ضبط_الرصيد"].map(normAr));
+  "استمع","سمع","تلاوة","قراء","صراحة","استفتاء","ميلادي","مدينتي","المدينة","فكرني","ذكرني","city","remind","تنبيه","تنبيه_الصلاة","طقس","مذاكرة","بومودورو","study","pomo","حظ","حظي","حظك","استثمار","استثمر","هدية","هديه","هديتي","حول","تحويل","تبرع","مزاد","بيع","رهان","رصيد","ضبط_الرصيد","اضف","خصم","اضافه","اضافة"].map(normAr));
 
 // كلمة عربية في أول الرسالة = نفس الأمر. مطابقة تامة على الكلمة الأولى، ومفيش أي تدخل في الكلام العادي.
 function plainCommand(text) {
@@ -8270,8 +8271,9 @@ async function placeInGroup(env, chatId, tgId) {
   return (r && r.p) || 1;
 }
 async function placeGlobal(env, tgId) {
-  const r = await q1(env, `SELECT COUNT(*) + 1 AS p FROM (SELECT tg_id, SUM(points) s FROM points GROUP BY tg_id)
-    WHERE s > COALESCE((SELECT SUM(points) FROM points WHERE tg_id = ?), 0)`, tgId);
+  // الترتيب بيتحسب من نقاط الجروبات بس — محفظة الشات الخاص مش بتدخل الترتيب
+  const r = await q1(env, `SELECT COUNT(*) + 1 AS p FROM (SELECT tg_id, SUM(points) s FROM points WHERE chat_id < 0 GROUP BY tg_id)
+    WHERE s > COALESCE((SELECT SUM(points) FROM points WHERE tg_id = ? AND chat_id < 0), 0)`, tgId);
   return (r && r.p) || 1;
 }
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -8366,7 +8368,7 @@ async function cbTop(env, cb, chatId, msgId, parts) {
   }
   if (what === "users") {
     const rows = await qa(env, `SELECT p.tg_id, SUM(p.points) s, u.first_name FROM points p
-      LEFT JOIN users u ON u.tg_id = p.tg_id GROUP BY p.tg_id ORDER BY s DESC LIMIT 10`);
+      LEFT JOIN users u ON u.tg_id = p.tg_id WHERE p.chat_id < 0 GROUP BY p.tg_id ORDER BY s DESC LIMIT 10`);
     if (!rows.length) return edit(env, chatId, msgId, `مفيش نقاط لسه 🤷`, topKeyboard(true));
     const body = rows.map((r, i) => `${lineRank(i)} ${esc(r.first_name || "عضو")} — <b>${r.s}</b>`).join("\n");
     return edit(env, chatId, msgId, [`<b>أعلى ١٠ أعضاء</b> 👑`, LINE, body].join("\n"), topKeyboard(true));
