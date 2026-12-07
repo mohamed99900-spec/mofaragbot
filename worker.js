@@ -35,10 +35,10 @@ async function api(env, method, payload) {
       const owners = String((env && env.ADMIN_IDS) || "").split(",").map((x) => Number(String(x).trim())).filter(Boolean);
       if (String(uid).startsWith("999")) { const e = new Error("getChatMember: Bad Request: user not found"); e.telegram = { ok: false, description: "Bad Request: user not found" }; throw e; }
       const botUid = String(env.BOT_ID || "9066409106");
-      const st = (SIM_BOT_ROLE && String(uid) === botUid) ? SIM_BOT_ROLE : ((SIM_LIMITED && String(uid) === String(SIM_LIMITED)) ? "administrator" : ((SIM_OWNER_ANY && String(uid) === String(SIM_OWNER_ANY)) ? "creator" : (owners.includes(uid) ? "creator" : (String(uid) === botUid ? "administrator" : "member"))));
-      return { status: st, user: { id: uid, is_bot: false, first_name: "عضو" }, can_restrict_members: st !== "member", can_delete_messages: st !== "member", can_pin_messages: st !== "member", result: { status: st } };
+      const st = (String(uid).startsWith("721")) ? "kicked" : (SIM_BOT_ROLE && String(uid) === botUid) ? SIM_BOT_ROLE : ((SIM_LIMITED && String(uid) === String(SIM_LIMITED)) ? "administrator" : ((SIM_OWNER_ANY && String(uid) === String(SIM_OWNER_ANY)) ? "creator" : (owners.includes(uid) ? "creator" : (String(uid) === botUid ? "administrator" : "member"))));
+      return { status: st, user: { id: uid, is_bot: false, first_name: "عضو" }, can_restrict_members: st !== "member", can_delete_messages: st !== "member", can_pin_messages: st !== "member", can_invite_users: st !== "member", result: { status: st } };
     }
-    return { message_id: 9000 + SIM.length, chat: { id: (payload && payload.chat_id) || 0, type: "private" }, date: Math.floor(Date.now() / 1000), status: "creator", user: { id: (payload && payload.user_id) || 0, is_bot: false, first_name: "محمد" }, document: { file_id: "sim-doc", file_size: 0 }, photo: [{ file_id: "sim-photo", file_size: 0 }], video: { file_id: "sim-vid", file_size: 0 }, result: { status: "creator" } };
+    return { message_id: 9000 + SIM.length, chat: { id: (payload && payload.chat_id) || 0, type: "private" }, date: Math.floor(Date.now() / 1000), status: "creator", user: { id: (payload && payload.user_id) || 0, is_bot: false, first_name: "محمد" }, document: { file_id: "sim-doc", file_size: 0 }, invite_link: "https://t.me/+SIMLINK" + String(Date.now()).slice(-5), photo: [{ file_id: "sim-photo", file_size: 0 }], video: { file_id: "sim-vid", file_size: 0 }, result: { status: "creator" } };
   }
   const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
     method: "POST",
@@ -234,6 +234,9 @@ function canPromote(m) {
 function canPin(m) {
   return isAdminMember(m) && (m.status === "creator" || m.can_pin_messages === true);
 }
+function canInvite(m) {
+  return isAdminMember(m) && (m.status === "creator" || m.can_invite_users === true);
+}
 
 /** هل المرسل يقدر ينفّذ أمر إداري؟ المالك دايماً، والأدمن حسب صلاحيته */
 async function guard(env, msg, need) {
@@ -245,7 +248,7 @@ async function guard(env, msg, need) {
     if (await staffByRank(env, msg.chat.id, from.id)) return { ok: true, member: m, byRank: true };
     return { ok: false, why: "الأمر ده للأدمن بس." };
   }
-  const check = { restrict: canRestrict, delete: canDelete, promote: canPromote, pin: canPin }[need];
+  const check = { restrict: canRestrict, delete: canDelete, promote: canPromote, pin: canPin, invite: canInvite }[need];
   if (check && !check(m)) return { ok: false, why: "صلاحيتك في الجروب مش سامحة بالأمر ده." };
   return { ok: true, member: m };
 }
@@ -254,7 +257,7 @@ async function guard(env, msg, need) {
 async function botCan(env, chatId, need) {
   const me = await memberOf(env, chatId, Number(env.BOT_ID || 0));
   if (!isAdminMember(me)) return { ok: false, why: "لازم ترفعني أدمن الأول (أو تراجع صلاحياتي)." };
-  const check = { restrict: canRestrict, delete: canDelete, promote: canPromote, pin: canPin }[need];
+  const check = { restrict: canRestrict, delete: canDelete, promote: canPromote, pin: canPin, invite: canInvite }[need];
   if (check && !check(me)) return { ok: false, why: "محتاج تديلي الصلاحية دي في إعدادات الأدمن." };
   return { ok: true, me };
 }
@@ -477,6 +480,39 @@ async function cmdBan(env, msg, args) {
   await api(env, "banChatMember", { chat_id: msg.chat.id, user_id: t.id });
   await del(env, msg.chat.id, msg.message_id);
   return send(env, msg.chat.id, `🚫 <b>حظر</b>\n${mention(t)}\nبواسطة ${mention(msg.from)}`);
+}
+
+/* ---- المحظورين: تيليجرام مش بتدي البوت لستة المحظورين، فبنعرض اللي شفناه في الجروب ---- */
+async function cmdBanned(env, msg) {
+  const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
+  if (msg.chat.type === "private") return send(env, msg.chat.id, "الأمر ده جوه الجروب بس.");
+  // حد أقصى 30 فحص عشان ما نتعداش حد الـsubrequests في الـWorker
+  const rows = await qa(env, `SELECT tg_id, name FROM cpeople WHERE chat_id = ? ORDER BY last_at DESC LIMIT 30`, msg.chat.id).catch(() => []);
+  const out = [];
+  for (const r of rows) {
+    let m = null;
+    try { m = await memberOf(env, msg.chat.id, r.tg_id); } catch (_) {}
+    if (m && m.status === "kicked") out.push(r);
+    if (out.length >= 12) break;
+  }
+  if (!out.length) return send(env, msg.chat.id, "مفيش محظورين في اللي أنا شايفه في الجروب ده 👌");
+  const kb = out.map((r) => [{ text: `🔓 ${String(r.name || "عضو").slice(0, 26)}`, callback_data: `p:ub:${r.tg_id}` }]);
+  return send(env, msg.chat.id, [
+    `<b>المحظورين</b> 🚫`, LINE,
+    `دوس على الاسم عشان تشيل الحظر.`,
+    ``,
+    `<i>دي الناس اللي شفتهم في الجروب وحالتهم محظور. تيليجرام مش بتدي البوت لستة كاملة بالمحظورين.</i>`,
+  ].join("\n"), kb);
+}
+
+async function cbUnban(env, cb, chatId, msgId, parts) {
+  const id = Number(parts[1]);
+  if (!(await isStaff(env, chatId, cb.from.id))) return answerCb(env, cb.id, "الأمر ده للأدمن بس");
+  if (!id) return answerCb(env, cb.id, "مفيش عضو");
+  try { await api(env, "unbanChatMember", { chat_id: chatId, user_id: id, only_if_banned: true }); }
+  catch (e) { return answerCb(env, cb.id, "مش قادر أشيل الحظر"); }
+  await answerCb(env, cb.id, "اتشال الحظر ✅");
+  return edit(env, chatId, msgId, `✅ <b>اتشال الحظر</b> عن <a href="tg://user?id=${id}">العضو</a> — يقدر يرجع الجروب.`, []).catch(() => {});
 }
 
 async function cmdUnban(env, msg, args) {
@@ -5869,6 +5905,7 @@ async function cbPlay(env, cb, chatId, msgId, tgId, data) {
   if (action === "q") return cbQuranPage(env, cb, chatId, msgId, parts);
   if (action === "tsb") return cbTasbih(env, cb, chatId, msgId, tgId, parts);
   if (action === "lk") return cbLock(env, cb, chatId, msgId, parts);
+  if (action === "ub") return cbUnban(env, cb, chatId, msgId, parts);
   if (action === "ai") return cbAi(env, cb, chatId, msgId, tgId, parts);
   if (action === "img") return cbImg(env, cb, chatId, msgId, tgId, parts);
   if (action === "aig") return cbAiGroup(env, cb, chatId, msgId, tgId, parts);
@@ -6304,7 +6341,7 @@ async function cmdFiles(env, msg) {
 /* ================= التوجيه ================= */
 
 const COMMANDS = {
-  ban: cmdBan, unban: cmdUnban, kick: cmdKick,
+  ban: cmdBan, unban: cmdUnban, kick: cmdKick, banned: cmdBanned, "المحظورين": cmdBanned, "المحظورين_مني": cmdBanned,
   mute: cmdMute, unmute: cmdUnmute,
   warn: cmdWarn, warns: cmdWarns, unwarn: cmdUnwarn, resetwarns: cmdResetWarns,
   promote: cmdPromote, demote: cmdDemote,
@@ -6326,7 +6363,7 @@ const COMMANDS = {
   maxchars: cmdMaxChars, maxemoji: cmdMaxEmoji, protection: cmdLocks,
   نكتة: cmdJoke, فرفشة: cmdFun, فزورة: cmdRiddle, حزورة: cmdRiddle,
   مثل: cmdProverb, امثال: cmdProverb, أمثال: cmdProverb, سوالف: cmdChatty,
-  رابط: cmdInvite, لينك: cmdInvite, دعوة: cmdInvite,
+  رابط: cmdInvite, لينك: cmdInvite, دعوة: cmdInvite, ضيف: cmdAddMember, "اضافه_عضو": cmdAddMember, addmember: cmdAddMember,
   دعوتي: cmdMyInvite, رابطي: cmdMyInvite, نشرة: cmdNews,
   استمع: cmdListen, سمع: cmdListen, تلاوة: cmdListen, قراء: cmdListen,
 };
@@ -6937,11 +6974,30 @@ const AR_ALIASES = {
   "تلخيص":"لخص","ترجمة":"ترجم","تدقيق":"دقق","صياغه":"صياغة","سيره":"سيرة","قصه":"قصة",
   "مقابله":"مقابلة","تحدي":"duel","تحدى":"duel","تحديات":"duels","انسحاب":"forfeit","انسحب":"forfeit","اقتراحات":"اقترح","مقارنه":"قارن","افكار":"فكرة",
   // أوامر إدارية بالعربي
-  "فك_الحظر":"unban","فك_الكتم":"unmute","مسح_انذار":"unwarn","تصفير_الانذارات":"resetwarns",
+  "فك_الحظر":"unban","فك_حظر":"unban","شيل_الحظر":"unban","الغاء_الحظر":"unban","الغاء_حظر":"unban","رفع_الحظر":"unban","فك_الكتم":"unmute","فك_كتم":"unmute","شيل_الكتم":"unmute","الغاء_الكتم":"unmute","مسح_انذار":"unwarn","تصفير_الانذارات":"resetwarns",
   "الغاء_التثبيت":"unpin","فك_التثبيت":"unpin","فك_تثبيت":"unpin","شيل_التثبيت":"unpin","الغاء_تثبيت":"unpin","تنظيف":"purge","وضع_القوانين":"setrules","ايدي":"id","معلومات_عضو":"info",
   "اقصى_حروف":"maxchars","اقصى_ايموجي":"maxemoji","وضع_الترحيب":"setwelcome","تحقق":"captcha",
   "مضاد_التخريب":"antinuke","حد_الانذارات":"warnlimit","اجراء_الانذار":"warnaction",
   "بحث_قران":"qsearch","رد_تلقائي":"trigger","الردود":"triggers","مسح_رد":"deltrigger",
+  // مرادفات عربية شائعة (بأشكال الكتابة المختلفة) — 8 ديسمبر
+  "بان":"ban","بلوك":"ban","حجب":"ban","اطرد":"kick","كيك":"kick","طرده":"kick",
+  "ميوت":"mute","اسكت":"mute","اسكته":"mute","كتمه":"mute","كتم_العضو":"mute",
+  "فك_كتم":"unmute","شيل_كتم":"unmute","الغاء_كتم":"unmute","رفع_الكتم":"unmute","الغاء_الكتم":"unmute",
+  "شيل_حظر":"unban","رفع_حظر":"unban","فك_البان":"unban","الغاء_البان":"unban",
+  "انزار":"warn","اندار":"warn","ورن":"warn","تحذيرات":"warns","انزارات":"warns","الانذارات":"warns",
+  "مسح_تحذير":"unwarn","شيل_انذار":"unwarn","شيل_تحذير":"unwarn","الغاء_انذار":"unwarn",
+  "تصفير_التحذيرات":"resetwarns","مسح_كل_الانذارات":"resetwarns","تصفير_انذارات":"resetwarns",
+  "ترقيه":"promote","رفع_ادمن":"promote","ترقيه_مشرف":"promote","ترقية_مشرف":"promote",
+  "انزال":"demote","شيل_مشرف":"demote","تنزيل_مشرف":"demote","الغاء_الادمن":"demote",
+  "ثبت":"pin","ثبت_الرساله":"pin","تثبيت_الرساله":"pin",
+  "شيل_تثبيت":"unpin","الغاء_تثبيت_الرساله":"unpin",
+  "حذف":"del","امسح":"del","امسح_الرساله":"del","شيل_الرساله":"del",
+  "تصفيه":"purge","مسح_بالجمله":"purge",
+  "قوانين_الجروب":"rules","القوانين":"rules",
+  "ادمنز":"admins","الادمنز":"admins","الادمنه":"admins","المشرفون":"admins",
+  "معلوماتي":"info","ايديهاتي":"id",
+  "المحظورين_مني":"banned","المحظورين_كلهم":"banned","لستة_المحظورين":"banned",
+  "ضيف_عضو":"addmember","اضف_عضو":"addmember","دعوه_للعضو":"addmember",
   "مهام":"report","تقرير_عضو":"report",
   "الأوامر":"help","الاوامر":"help","أوامر":"help","اوامر":"help","الاوامر_كلها":"help",
 };
@@ -7686,6 +7742,61 @@ async function makeInviteLink(env, chatId, name, limit) {
 async function inviteCount(env, chatId, tgId) {
   const r = await q1(env, `SELECT COUNT(*) AS c FROM invites WHERE chat_id = ? AND inviter = ?`, chatId, tgId);
   return (r && r.c) || 0;
+}
+
+/* ---- «ضيف @user»: تيليجرام مش بتسمح للبوت يضيف عضو لوحده، فبنطلع لينك دخول مرة واحدة ---- */
+async function cmdAddMember(env, msg, args) {
+  const g = await guard(env, msg, "invite"); if (!g.ok) return send(env, msg.chat.id, g.why);
+  if (msg.chat.type === "private") return send(env, msg.chat.id, "الأمر ده بيشتغل جوه الجروب بس.");
+  const raw = String(args || "").trim().replace(/^@/, "");
+  if (!raw) {
+    return send(env, msg.chat.id, [
+      `<b>إضافة عضو</b> ➕`, LINE,
+      `اكتب: <code>/ضيف @username</code>`,
+      ``,
+      `ملاحظة بصراحة: تيليجرام مش بتسمح للبوت يضيف حد للجروب لوحده.`,
+      `اللي هعمله: لينك دخول <b>مرة واحدة</b> للعضو ده، صالح 24 ساعة، تبعتهوله وهو يدخل بيه.`,
+    ].join("\n"));
+  }
+  let id = 0, nm = null;
+  if (/^\d{5,}$/.test(raw)) { id = Number(raw); }
+  else {
+    const row = await q1(env, `SELECT tg_id, first_name FROM users WHERE lower(username) = lower(?) LIMIT 1`, raw).catch(() => null);
+    if (row && row.tg_id) { id = Number(row.tg_id); nm = row.first_name || null; }
+  }
+  if (id) {
+    const m = await memberOf(env, msg.chat.id, id).catch(() => null);
+    const st = m && m.status;
+    if (st === "member" || st === "administrator" || st === "creator") {
+      return send(env, msg.chat.id, `👌 <b>${esc(nm || raw)}</b> موجود في الجروب أصلاً.`);
+    }
+    if (st === "kicked") {
+      await api(env, "unbanChatMember", { chat_id: msg.chat.id, user_id: id, only_if_banned: true }).catch(() => {});
+    }
+  }
+  const b = await botCan(env, msg.chat.id, "invite"); if (!b.ok) return send(env, msg.chat.id, b.why);
+  let link = null;
+  try {
+    const r = await api(env, "createChatInviteLink", {
+      chat_id: msg.chat.id,
+      name: ("add-" + (id || raw)).slice(0, 32),
+      member_limit: 1,
+      expire_date: Math.floor(Date.now() / 1000) + 86400,
+    });
+    link = r && r.invite_link;
+  } catch (e) {
+    const d = String((e && e.message) || e).slice(0, 160);
+    return send(env, msg.chat.id, `مش قادر أطلع لينك دعوة.\n<code>${esc(d)}</code>`);
+  }
+  if (!link) return send(env, msg.chat.id, "مش قادر أطلع لينك دعوة دلوقتي 🙏");
+  const who = id ? `<a href="tg://user?id=${id}">${esc(nm || raw)}</a>` : `@${esc(raw)}`;
+  return send(env, msg.chat.id, [
+    `➕ <b>دعوة ${who}</b>`, LINE,
+    `تيليجرام مش بتسمح للبوت يضيف عضو لوحده، فأقصى حاجة شغالة:`,
+    `<b>لينك دخول مرة واحدة</b> للعضو ده بس، صالح 24 ساعة:`,
+    link, ``,
+    `<i>ابعتهوله وهو يدخل بيه — بعد أول استخدام اللينك بيقف.</i>`,
+  ].join("\n"));
 }
 
 async function cmdInvite(env, msg) {
@@ -9049,6 +9160,14 @@ export default {
         };
         try { await cmdMyRank(env, msg); } finally { globalThis.fetch = _f; }
         return json({ ok: true, chat, uid, reply: repId || null, text: _cap });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "invite") {
+        const chat = Number(url.searchParams.get("chat") || "0");
+        let res = null, err = null;
+        try {
+          res = await api(env, "createChatInviteLink", { chat_id: chat, name: "probe", member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + 3600 });
+        } catch (e) { err = String((e && e.message) || e).slice(0, 200); }
+        return json({ ok: !err, chat, link: res && res.invite_link, err });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "pin") {
         const chat = Number(url.searchParams.get("chat") || "0");
