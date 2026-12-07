@@ -276,10 +276,17 @@ function parseDuration(s) {
 
 function humanDuration(sec) {
   if (!sec) return "دايم";
-  if (sec % 86400 === 0) return `${sec / 86400} يوم`;
-  if (sec % 3600 === 0) return `${sec / 3600} ساعة`;
-  if (sec % 60 === 0) return `${sec / 60} دقيقة`;
-  return `${sec} ثانية`;
+  // جمع عربي مظبوط: 1 / 2 / 3-10 / 11+
+  const ar = (n, one, two, few, many) => {
+    if (n === 1) return one;
+    if (n === 2) return two;
+    if (n >= 3 && n <= 10) return `${n} ${few}`;
+    return `${n} ${many}`;
+  };
+  if (sec % 86400 === 0) return ar(sec / 86400, "يوم", "يومين", "أيام", "يوم");
+  if (sec % 3600 === 0) return ar(sec / 3600, "ساعة", "ساعتين", "ساعات", "ساعة");
+  if (sec % 60 === 0) return ar(sec / 60, "دقيقة", "دقيقتين", "دقايق", "دقيقة");
+  return ar(sec, "ثانية", "ثانيتين", "ثواني", "ثانية");
 }
 
 const HELP_MOD = [
