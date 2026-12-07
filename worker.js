@@ -26,6 +26,7 @@ const SECTIONS = [
 let SIM = null;
 let SIM_BOT_ROLE = null;
 let SIM_OWNER_ANY = null;
+let SIM_LIMITED = null;
 async function api(env, method, payload) {
   if (SIM) {
     SIM.push({ m: method, p: payload || {} });
@@ -34,7 +35,7 @@ async function api(env, method, payload) {
       const owners = String((env && env.ADMIN_IDS) || "").split(",").map((x) => Number(String(x).trim())).filter(Boolean);
       if (String(uid).startsWith("999")) { const e = new Error("getChatMember: Bad Request: user not found"); e.telegram = { ok: false, description: "Bad Request: user not found" }; throw e; }
       const botUid = String(env.BOT_ID || "9066409106");
-      const st = (SIM_BOT_ROLE && String(uid) === botUid) ? SIM_BOT_ROLE : ((SIM_OWNER_ANY && String(uid) === String(SIM_OWNER_ANY)) ? "creator" : (owners.includes(uid) ? "creator" : (String(uid) === botUid ? "administrator" : "member")));
+      const st = (SIM_BOT_ROLE && String(uid) === botUid) ? SIM_BOT_ROLE : ((SIM_LIMITED && String(uid) === String(SIM_LIMITED)) ? "administrator" : ((SIM_OWNER_ANY && String(uid) === String(SIM_OWNER_ANY)) ? "creator" : (owners.includes(uid) ? "creator" : (String(uid) === botUid ? "administrator" : "member"))));
       return { status: st, user: { id: uid, is_bot: false, first_name: "عضو" }, can_restrict_members: st !== "member", can_delete_messages: st !== "member", result: { status: st } };
     }
     return { message_id: 9000 + SIM.length, chat: { id: (payload && payload.chat_id) || 0, type: "private" }, date: Math.floor(Date.now() / 1000), status: "creator", user: { id: (payload && payload.user_id) || 0, is_bot: false, first_name: "محمد" }, document: { file_id: "sim-doc", file_size: 0 }, photo: [{ file_id: "sim-photo", file_size: 0 }], video: { file_id: "sim-vid", file_size: 0 }, result: { status: "creator" } };
@@ -8496,6 +8497,11 @@ async function rankOf(env, chatId, tgId) {
   return "";
 }
 
+/* ---------- استثناءات اسم الرتبة (بالـ user id — عدّل/شيل السطر من هنا وبس) ---------- */
+// محمد طلب إن اليوزر ده يظهر «انت مالك» بدل «انت مدير» (أدمن بصلاحيات محدودة)
+const RANK_LABEL_OVERRIDE = {
+  "8199130183": { limited_admin: "انت مالك" },
+};
 /* ---------- «رتبتي»: رتبة العضو من تيليجرام ---------- */
 async function cmdMyRank(env, msg) {
   const chat = msg.chat;
@@ -8532,7 +8538,7 @@ async function cmdMyRank(env, msg) {
     const full = !!(m.can_restrict_members && m.can_delete_messages && m.can_promote_members);
     line = full
       ? (m.custom_title ? `🛡 <b>ادمن</b> — ${esc(m.custom_title)}` : "🛡 <b>ادمن</b>")
-      : `⭐ <b>انت مدير</b>${m.custom_title ? " — " + esc(m.custom_title) : ""}`;
+      : `⭐ <b>${(RANK_LABEL_OVERRIDE[String(target.id)] || {}).limited_admin || "انت مدير"}</b>${m.custom_title ? " — " + esc(m.custom_title) : ""}`;
   }
   else if (st === "restricted") line = "🔇 <b>عضو مقيد</b> — ممنوع يكتب";
   else if (st === "left") line = "🚪 <b>مش موجود في الجروب</b> — ساب الجروب";
@@ -9207,6 +9213,7 @@ export default {
         const steps = url.searchParams.getAll("step");
         SIM_BOT_ROLE = url.searchParams.get("botrole") || null;
         SIM_OWNER_ANY = url.searchParams.get("asowner") || null;
+        SIM_LIMITED = url.searchParams.get("aslimited") || null;
         const chatId = Number(url.searchParams.get("chat") || "-1001234567890");
         const priv = url.searchParams.get("type") === "private";
         const chat = priv ? { id: chatId, type: "private", first_name: "محمد" } : { id: chatId, type: "supergroup", title: "جروب تجربة" };
