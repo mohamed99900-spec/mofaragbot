@@ -710,8 +710,8 @@ function panelText(env, grp, chatTitle) {
   return [
     `<b>إعدادات ${esc(chatTitle || "الجروب")}</b>`,
     LINE,
-    `🔗 منع اللينكات: <b>${onOff(grp.antilink)}</b>`,
-    `🌊 منع السبام: <b>${onOff(grp.antiflood)}</b>`,
+    `🔗 منع اللينكات: <b>اتشال</b>`,
+    `🌊 منع السبام: <b>اتشال</b>`,
     `👋 الترحيب: <b>${onOff(grp.welcome_on)}</b>`,
     `⚠️ حد الإنذارات: <b>${grp.warn_limit || 3}</b>`,
     `⚖️ عقوبة الحد: <b>${grp.warn_action === "ban" ? "حظر" : grp.warn_action === "kick" ? "طرد" : "كتم"}</b>`,
@@ -722,8 +722,6 @@ function panelText(env, grp, chatTitle) {
 
 function panelKeyboard(grp) {
   return [
-    [{ text: `🔗 اللينكات: ${grp.antilink ? "ممنوعة" : "مسموحة"}`, callback_data: "g:antilink" }],
-    [{ text: `🌊 السبام: ${grp.antiflood ? "متوقف" : "مسموح"}`, callback_data: "g:antiflood" }],
     [{ text: `👋 الترحيب: ${grp.welcome_on ? "شغال" : "واقف"}`, callback_data: "g:welcome" }],
     [{ text: "⚠️ حد الإنذارات", callback_data: "g:wl" }, { text: "⚖️ العقوبة", callback_data: "g:wa" }],
     [{ text: "🛡 الحماية والأقفال", callback_data: "s:locks" }],
@@ -788,68 +786,9 @@ const floodMap = new Map(); // best effort جوه نفس الـ isolate
 
 /* ---- 8 ديسمبر: كشف الشتايم والطرد التلقائي اتشالوا بالكامل بناءً على طلب محمد ----
    مفيش أي طرد أو حظر أو كتم تلقائي بسبب كلام عضو. الأوامر اليدوية (حظر/طرد/كتم) زي ما هي. */
-async function automod(env, msg, grp) {
-  const from = msg.from;
-  if (!from || from.is_bot) return;
-
-  const isStaff = isOwner(env, from.id);
-  // أقفال الأنواع والكلمات: بنتأكد من الأدمن وقت الحاجة بس
-  const needAdminCheck = async () => {
-    if (isStaff) return true;
-    if (await staffByRank(env, msg.chat.id, from.id)) return true;
-    const m = await memberOf(env, msg.chat.id, from.id);
-    return isAdminMember(m);
-  };
-
-  if (grp.antilink) {
-    const t = msg.text || msg.caption || "";
-    if (/(https?:\/\/|t\.me\/|www\.)/i.test(t)) {
-      if (!isStaff) {
-        const m = await memberOf(env, msg.chat.id, from.id);
-        if (!isAdminMember(m)) {
-          await del(env, msg.chat.id, msg.message_id);
-          const w = await addWarn(env, msg.chat.id, from.id, "لينك");
-          await send(env, msg.chat.id, `🔗 <b>لينك ممنوع</b>\n${mention(from)}\nالإنذارات: <b>${w.count}</b>`);
-          return true;
-        }
-      }
-    }
-  }
-
-  const kinds = msgLocks(msg);
-  const longHit = grp.lock_long && grp.max_chars > 0 && String(msg.text || msg.caption || "").length > grp.max_chars;
-  const emojiHit = grp.lock_emoji && grp.max_emoji > 0 && countEmoji(msg.text || msg.caption) > grp.max_emoji;
-  if ((kinds.some((f) => grp[f]) || longHit || emojiHit) && !(await needAdminCheck())) {
-    await del(env, msg.chat.id, msg.message_id).catch(() => {});
-    let why = "";
-    if (longHit) why = `رسالة أطول من ${grp.max_chars} حرف`;
-    else if (emojiHit) why = `إيموجي أكتر من ${grp.max_emoji}`;
-    else why = lockLabel(kinds.find((f) => grp[f])) + " مقفول";
-    await send(env, msg.chat.id, `🚫 <b>${esc(why)}</b>\n${mention(from)}`).catch(() => {});
-    return true;
-  }
-
-  if (grp.antiflood) {
-    const key = `${msg.chat.id}:${from.id}`;
-    const now = Date.now();
-    const arr = (floodMap.get(key) || []).filter((t) => now - t < 10000);
-    arr.push(now);
-    floodMap.set(key, arr);
-    if (floodMap.size > 500) floodMap.clear();
-    if (arr.length > 6) {
-      floodMap.delete(key);
-      await api(env, "restrictChatMember", {
-        chat_id: msg.chat.id, user_id: from.id,
-        permissions: { can_send_messages: false },
-        until_date: Math.floor(now / 1000) + 300,
-      }).catch(() => {});
-      await send(env, msg.chat.id, `🌊 <b>سبام</b>\n${mention(from)} اتكتم 5 دقايق.`);
-      return true;
-    }
-  }
-  return false;
-}
-
+/* ---- 8 ديسمبر (طلب محمد): مفيش أي إجراء تلقائي على عضو ----
+   اتشال بالكامل: كشف الشتايم، الطرد، الكتم، حذف رسايل الأعضاء، الإنذارات التلقائية.
+   اللي بيتصرف على الأعضاء: أوامر الأدمن اليدوية بس. */
 async function welcomeNew(env, msg, grp) {
   if (!grp.welcome_on) return;
   const tpl = grp.welcome || "أهلاً {name} في {group} 👋\nاقرا القوانين بكلمة قوانين";
@@ -2164,23 +2103,9 @@ async function aiWelcome(env, chatId, name) {
 /* --- فلتر ذكي --- */
 const SUSPICIOUS = [/https?:\/\//i, /t\.me\//i, /(.)\1{6,}/, /\b(ربح|استثمار|كسب|جنس|سكس|هاك|اختراق)\b/i];
 
+/* ---- 8 ديسمبر: فلتر الذكاء الاصطناعي اللي كان بيمسح رسايل اتشال ---- */
 async function aiFilterCheck(env, msg, grp) {
-  const g = await aiGroupGet(env, msg.chat.id);
-  if (!g.filter_ai) return false;
-  const t = String(msg.text || "");
-  if (!t || t.length < 8) return false;
-  const suspicious = SUSPICIOUS.some((r) => r.test(t)) || t.length > 400;
-  if (!suspicious) return false;
-  const res = await aiComplete(env, {
-    system: "انت فلتر سبام. رد بكلمة واحدة بس: نعم لو الرسالة سبام أو إساءة أو إعلان مش مرغوب، أو لا لو كلام عادي.",
-    messages: [{ role: "user", content: t.slice(0, 800) }],
-  });
-  if (!res) return false;
-  const yes = /نعم|yes/i.test(res.text.slice(0, 12));
-  if (!yes) return false;
-  await apiTry(env, "deleteMessage", { chat_id: msg.chat.id, message_id: msg.message_id });
-  await send(env, msg.chat.id, `🧹 رسالة اتشالت (فلتر ذكي).`).catch(() => {});
-  return true;
+  return false;
 }
 
 /* --- ترجمة تلقائية --- */
@@ -6824,10 +6749,7 @@ async function handleGroup(env, msg) {
 
   if (Math.random() < 0.1) await dataSweep(env).catch(() => {});
   await logMsg(env, msg).catch(() => {});
-  if (await aiFilterCheck(env, msg, grp).catch(() => false)) return;
 
-  // أوتوماتيك أولًا، وبعدها الأوامر المخصصة
-  if (await automod(env, msg, grp)) return;
   if (await fireTrigger(env, msg)) return;
 
   // صور وصوت وملفات
@@ -6905,8 +6827,9 @@ async function handleCallback(env, cb) {
       if (!canRestrict(m)) return answerCb(env, cb.id, "الأمر ده للأدمن بس");
     }
 
-    if (action === "antilink") await setGroup(env, chatId, "antilink", grp.antilink ? 0 : 1);
-    else if (action === "antiflood") await setGroup(env, chatId, "antiflood", grp.antiflood ? 0 : 1);
+    if (action === "antilink" || action === "antiflood") {
+      return answerCb(env, cb.id, "الميزة دي اتشالت — البوت مش بيتصرف تلقائي");
+    }
     else if (action === "welcome") await setGroup(env, chatId, "welcome_on", grp.welcome_on ? 0 : 1);
     else if (action === "wl") {
       const next = (grp.warn_limit || 3) >= 5 ? 2 : (grp.warn_limit || 3) + 1;
@@ -6927,8 +6850,7 @@ async function handleCallback(env, cb) {
     if (id === "mod") return edit(env, chatId, msgId, HELP_MOD, [[{ text: "◀ رجوع", callback_data: "s:home" }]]);
     if (id === "locks") {
       if (!isGroupChat) return edit(env, chatId, msgId, "الأقفال بتتظبط جوه الجروب.", [[{ text: "◀ رجوع", callback_data: "s:home" }]]);
-      const grp = await getGroup(env, chatId);
-      return edit(env, chatId, msgId, locksText(grp), locksKeyboard(grp));
+      return edit(env, chatId, msgId, locksText(), [[{ text: "◀ رجوع", callback_data: "s:settings" }]]);
     }
     if (id === "settings") {
       if (isGroupChat) {
@@ -8533,48 +8455,24 @@ function msgLocks(msg) {
   return k;
 }
 
-function locksKeyboard(grp) {
-  const rows = [];
-  for (let i = 0; i < LOCKS.length; i += 2) {
-    const pair = LOCKS.slice(i, i + 2).map(([f, label]) => ({
-      text: `${grp[f] ? "🔒" : "🔓"} ${label}`, callback_data: `p:lk:${f}`,
-    }));
-    rows.push(pair);
-  }
-  rows.push([{ text: `🛡 التحقق البشري: ${grp.captcha ? "شغال" : "واقف"}`, callback_data: "p:lk:captcha" }]);
-  rows.push([{ text: `🚨 مضاد التخريب: ${grp.antinuke ? "شغال" : "واقف"}`, callback_data: "p:lk:antinuke" }]);
-  rows.push([{ text: "◀ رجوع", callback_data: "s:settings" }]);
-  return rows;
-}
-
 function locksText(grp) {
-  const on = LOCKS.filter(([f]) => grp[f]).map(([, l]) => l);
   return [
-    `<b>الحماية والأقفال</b> 🛡`, LINE,
-    on.length ? `المقفول: <b>${on.join(" · ")}</b>` : `كله مفتوح دلوقتي.`,
+    `<b>الأقفال التلقائية اتشالت</b> 🗑`, LINE,
+    `البوت مش بيمسح رسايل ولا بيكتم ولا بيعاقب حد تلقائي — لا بسبب كلامه ولا سلوكه.`,
     ``,
-    `دوس على أي بند عشان تقفله أو تفتحه.`,
-    `الرسائل الطويلة: ${grp.lock_long && grp.max_chars ? `أكتر من <b>${grp.max_chars}</b> حرف` : "مفتوحة"}`,
-    `الإيموجي: ${grp.lock_emoji && grp.max_emoji ? `أكتر من <b>${grp.max_emoji}</b>` : "مفتوح"}`,
+    `اللي بيتصرف على الأعضاء: أوامر الأدمن اليدوية بس (حظر · طرد · كتم · تحذير).`,
   ].join("\n");
 }
 
 async function cmdLocks(env, msg) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  const grp = await getGroup(env, msg.chat.id);
-  return send(env, msg.chat.id, locksText(grp), locksKeyboard(grp));
+  return send(env, msg.chat.id, locksText());
 }
 
 async function cbLock(env, cb, chatId, msgId, parts) {
-  const f = parts[1];
-  if (!["captcha", "antinuke"].includes(f) && !LOCKS.some(([x]) => x === f)) return answerCb(env, cb.id);
-  const grp = await getGroup(env, chatId);
-  if (!(await isStaff(env, chatId, cb.from.id))) return answerCb(env, cb.id, "الأمر ده للأدمن بس");
-  const cur = f === "captcha" || f === "antinuke" ? (grp[f] ? 0 : 1) : (grp[f] ? 0 : 1);
-  await setGroup(env, chatId, f, cur);
-  const fresh = await getGroup(env, chatId);
-  await answerCb(env, cb.id, `${f === "captcha" ? "التحقق البشري" : f === "antinuke" ? "مضاد التخريب" : lockLabel(f)}: ${cur ? "اتقفل" : "اتفتح"}`);
-  return edit(env, chatId, msgId, locksText(fresh), locksKeyboard(fresh));
+  // 8 ديسمبر: الأقفال التلقائية اتشالت — مفيش تبديل
+  await answerCb(env, cb.id, "الأقفال التلقائية اتشالت").catch(() => {});
+  return edit(env, chatId, msgId, locksText()).catch(() => {});
 }
 
 async function cmdMaxChars(env, msg, args) {
@@ -8582,8 +8480,7 @@ async function cmdMaxChars(env, msg, args) {
   const n = parseInt((args || "").trim(), 10);
   if (!n || n < 20 || n > 4000) return send(env, msg.chat.id, "اكتب رقم من 20 لـ 4000.");
   await setGroup(env, msg.chat.id, "max_chars", n);
-  await setGroup(env, msg.chat.id, "lock_long", 1);
-  return send(env, msg.chat.id, `الرسائل الأطول من <b>${n}</b> حرف هتتمسح.`);
+  return send(env, msg.chat.id, `اتحفظ الحد <b>${n}</b> حرف — بس الحذف التلقائي اتشال، فمفيش رسالة هتتمسح لوحدها.`);
 }
 
 async function cmdMaxEmoji(env, msg, args) {
@@ -8591,8 +8488,7 @@ async function cmdMaxEmoji(env, msg, args) {
   const n = parseInt((args || "").trim(), 10);
   if (!n || n < 1 || n > 50) return send(env, msg.chat.id, "اكتب رقم من 1 لـ 50.");
   await setGroup(env, msg.chat.id, "max_emoji", n);
-  await setGroup(env, msg.chat.id, "lock_emoji", 1);
-  return send(env, msg.chat.id, `أكتر من <b>${n}</b> إيموجي في رسالة = مسح.`);
+  return send(env, msg.chat.id, `اتحفظ الحد <b>${n}</b> إيموجي — بس الحذف التلقائي اتشال، فمفيش رسالة هتتمسح لوحدها.`);
 }
 
 /* ---- الكلمات الممنوعة ---- */
@@ -8632,18 +8528,8 @@ async function captchaSweep(env, chatId) {
 
 /* ---- مضاد التخريب ---- */
 async function nukeWatch(env, chatId, kind) {
-  const now = Date.now();
-  await run(env, `INSERT INTO nukelog (chat_id, ts, kind) VALUES (?, ?, ?)`, chatId, now, kind);
-  const r = await q1(env, `SELECT COUNT(*) AS c FROM nukelog WHERE chat_id = ? AND ts > ?`, chatId, now - 60000);
-  const c = (r && r.c) || 0;
-  if (c < 6) return;
-  await run(env, `DELETE FROM nukelog WHERE chat_id = ?`, chatId);
-  await setGrpPerms(env, chatId, false).catch(() => {});
-  await send(env, chatId, [
-    `🚨 <b>إنذار تخريب</b>`, LINE,
-    `حصلت <b>${c}</b> عمليات طرد أو ترقية في دقيقة واحدة، فقفلت الجروب احتياطي.`,
-    `راجع الأدمنز، وبعدها افتحه بكلمة فتح.`,
-  ].join("\n")).catch(() => {});
+  // 8 ديسمبر: مفيش قفل جروب تلقائي — القرار للأدمن
+  return;
 }
 
 /* ---- فتح وقفل الجروب ---- */
@@ -8886,13 +8772,8 @@ async function closeSweep(env, chatId, grp) {
 
 /* ---- تعديل الرسائل ---- */
 async function handleEdit(env, msg) {
-  if (!msg.chat || (msg.chat.type !== "group" && msg.chat.type !== "supergroup")) return;
-  if (!msg.from || msg.from.is_bot) return;
-  const grp = await getGroup(env, msg.chat.id);
-  if (!grp.lock_edit) return;
-  if (await staffByRank(env, msg.chat.id, msg.from.id)) return;
-  await del(env, msg.chat.id, msg.message_id).catch(() => {});
-  await send(env, msg.chat.id, `✏️ <b>التعديل ممنوع</b>\n${mention(msg.from)} عدّل رسالته فاتمسحت.`).catch(() => {});
+  // 8 ديسمبر: مفيش حذف تلقائي لرسالة عضو عدّلها
+  return;
 }
 
 /* ---- تغيّر الأعضاء: تحقق بشري + مضاد تخريب ---- */
@@ -8908,9 +8789,6 @@ async function handleChatMember(env, cm) {
     const referred = await onJoinByLink(env, cm, grp).catch(() => false);
     if (grp.captcha) return startCaptcha(env, chat.id, u, grp);
     if (referred) return;
-  }
-  if (grp.antinuke && newS !== oldS && (newS === "kicked" || newS === "administrator")) {
-    await nukeWatch(env, chat.id, newS);
   }
 }
 
