@@ -3319,6 +3319,8 @@ async function cmdSetBal(env, msg, args) {
   const zero = /^(0|تصفير|صفر)$/.test(String(args || "").trim());
   const nB = zero ? 0n : clampB(xrBig(args));
   if (!zero && !(nB > 0n)) return xrReply(env, msg, `اكتب المبلغ: <code>رصيد 100000000</code> أو <code>رصيد تصفير</code>.`);
+  // سقف ١٠٠ مليون — أرقام أكبر من كده بتخرب الاقتصاد (حصلت فعلًا برصيد ١٠٠ تريليون)
+  if (nB > 100000000n) return xrReply(env, msg, `أقصى رصيد يتظبط <b>100,000,000</b>. الرقم ده أكبر من كده وبيخرب الاقتصاد.`);
   const chatId = msg.chat.id, tgId = msg.from.id;
   await run(env, `INSERT INTO points (chat_id, tg_id, points, spent, last_earn, last_daily) VALUES (?, ?, ?, 0, 0, 0)
     ON CONFLICT(chat_id, tg_id) DO UPDATE SET points = excluded.points`, chatId, tgId, nB.toString()).catch(() => {});
@@ -4470,6 +4472,7 @@ async function cmdAdjust(env, msg, args, sign) {
   if (!(await isStaff(env, msg.chat.id, msg.from.id))) return xrReply(env, msg, `الأمر ده للأدمنز بس.`);
   const tgt = await duelTarget(env, msg); const n = xrNum(args);
   if (!tgt || tgt.unknown || !n) return xrReply(env, msg, `رد على رسالة العضو واكتب المبلغ. مثال: <code>/${sign > 0 ? "اضف" : "خصم"} 100</code>`);
+  if (n > 100000000) return xrReply(env, msg, `أقصى مبلغ في المرة <b>100,000,000</b> نقطة.`);
   if (sign > 0) await addPoints(env, msg.chat.id, tgt.id, n);
   else await run(env, `UPDATE points SET points = MAX(0, points - ?) WHERE chat_id = ? AND tg_id = ?`, n, msg.chat.id, tgt.id);
   await xrLog(env, msg.chat.id, sign > 0 ? "admin_add" : "admin_take", msg.from.id, tgt.id, n);
@@ -4696,9 +4699,47 @@ async function vidProbe(env) {
   try { const out = await gradioRun(pv.host, pv.api, pv.data("a cat walking on a street"), 20000); m = "OK " + JSON.stringify(out).slice(0, 150); } catch (e) { m = String((e && e.message) || e).slice(0, 200); }
   await run(env, `INSERT INTO errors (tg_id, kind, detail) VALUES (?, ?, ?)`, null, "ai:vidprobe", m);
 }
+/* ---------- باك أب يومي لكل بيانات المستخدمين ---------- */
+const BK_TABLES = ["points","bank","econ_log","titles","lott","ach","wins","bets","auctions",
+  "market","giveaways","tours","invites","invite_links","warns","ranks","users","bday","notes",
+  "quotes","rem","reminders","sched","tasbih","games","duels","trivia_seen","xkv","ai_mem",
+  "ai_prefs","ai_quota","groups","files","polls","cpeople","chatty","yt_channels"];
+
+async function bkInit(env) {
+  await run(env, `CREATE TABLE IF NOT EXISTS backups (id TEXT PRIMARY KEY, ts INTEGER, size INTEGER, json TEXT)`).catch(() => {});
+}
+
+async function bkRun(env) {
+  await bkInit(env);
+  const dump = { ts: Date.now(), version: VERSION, tables: {}, missing: [] };
+  for (const t of BK_TABLES) {
+    try { dump.tables[t] = await qa(env, `SELECT * FROM ${t}`); }
+    catch (e) { dump.tables[t] = null; dump.missing.push(t); }
+  }
+  const json = JSON.stringify(dump);
+  const id = new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 10);
+  await run(env, `INSERT OR REPLACE INTO backups (id, ts, size, json) VALUES (?, ?, ?, ?)`, id, Date.now(), json.length, json);
+  await run(env, `DELETE FROM backups WHERE id NOT IN (SELECT id FROM backups ORDER BY ts DESC LIMIT 14)`);
+  let rows = 0;
+  for (const t of Object.keys(dump.tables)) rows += dump.tables[t] ? dump.tables[t].length : 0;
+  return { id, size: json.length, rows, missing: dump.missing };
+}
+
+async function bkDaily(env) {
+  const cairo = new Date(Date.now() + 2 * 3600000);
+  if (cairo.getUTCHours() !== 4) return null;
+  const day = cairo.toISOString().slice(0, 10);
+  const last = await kvGet(env, "backup:last").catch(() => null);
+  if (last && last.v === day) return null;
+  await kvSet(env, "backup:last", day, 0).catch(() => {});
+  return await bkRun(env).catch(() => null);
+}
+
 async function runCron(env) {
   if (!env.DB) return;
   await xInit(env);
+  // نبضة الكرون — بنعرف منها آخر مرة الكرون اشتغل فعلًا
+  await kvSet(env, "cron:last", String(Date.now()), 0).catch(() => {});
   // المهام اللي المستخدم مستنيها بتحصل الأول (مؤقتات الجروب والتذكيرات)،
   // لأن cron بياخد وقت محدود ولو المهام التقيلة قبله خدت الوقت كله بيضيع
   await grpTimerCron(env).catch(() => {});
@@ -4710,6 +4751,7 @@ async function runCron(env) {
   await cronMore(env).catch(() => {});
   await ytCron(env).catch(() => {});
   await vidProbe(env).catch(() => {});
+  await bkDaily(env).catch(() => {});
   const nowT = Date.now();
   // بطولة اتفتح تسجيلها ومحدش بدأها، أو بطولة واقفة يوم كامل: بنقفلها عشان متقفلش الجروب
   const staleReg = await qa(env, `SELECT id, chat_id, msg_id FROM tours WHERE status = 'reg' AND created_at < ?`, nowT - 3600000).catch(() => []);
@@ -9145,6 +9187,20 @@ export default {
           } catch (e) { out.push({ chat: g.chat_id, title: String(g.title || "").slice(0, 40), err: String((e && e.message) || e).slice(0, 140) }); }
         }
         return json({ ok: true, bot: env.BOT_ID || null, groups: out });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "backup") {
+        const mode = url.searchParams.get("mode") || "list";
+        await bkInit(env);
+        if (mode === "run") return json({ ok: true, res: await bkRun(env) });
+        if (mode === "get") {
+          const id = url.searchParams.get("id") || "";
+          const rows = id
+            ? await qa(env, `SELECT json FROM backups WHERE id = ?`, id).catch(() => [])
+            : await qa(env, `SELECT json FROM backups ORDER BY ts DESC LIMIT 1`).catch(() => []);
+          return json({ ok: true, id: id || "latest", body: rows && rows[0] ? rows[0].json : null });
+        }
+        const list = await qa(env, `SELECT id, ts, size FROM backups ORDER BY ts DESC`).catch(() => []);
+        return json({ ok: true, count: list.length, backups: list });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "gperm") {
         const chat = Number(url.searchParams.get("chat") || "0");
