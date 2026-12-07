@@ -36,7 +36,7 @@ async function api(env, method, payload) {
       if (String(uid).startsWith("999")) { const e = new Error("getChatMember: Bad Request: user not found"); e.telegram = { ok: false, description: "Bad Request: user not found" }; throw e; }
       const botUid = String(env.BOT_ID || "9066409106");
       const st = (SIM_BOT_ROLE && String(uid) === botUid) ? SIM_BOT_ROLE : ((SIM_LIMITED && String(uid) === String(SIM_LIMITED)) ? "administrator" : ((SIM_OWNER_ANY && String(uid) === String(SIM_OWNER_ANY)) ? "creator" : (owners.includes(uid) ? "creator" : (String(uid) === botUid ? "administrator" : "member"))));
-      return { status: st, user: { id: uid, is_bot: false, first_name: "عضو" }, can_restrict_members: st !== "member", can_delete_messages: st !== "member", result: { status: st } };
+      return { status: st, user: { id: uid, is_bot: false, first_name: "عضو" }, can_restrict_members: st !== "member", can_delete_messages: st !== "member", can_pin_messages: st !== "member", result: { status: st } };
     }
     return { message_id: 9000 + SIM.length, chat: { id: (payload && payload.chat_id) || 0, type: "private" }, date: Math.floor(Date.now() / 1000), status: "creator", user: { id: (payload && payload.user_id) || 0, is_bot: false, first_name: "محمد" }, document: { file_id: "sim-doc", file_size: 0 }, photo: [{ file_id: "sim-photo", file_size: 0 }], video: { file_id: "sim-vid", file_size: 0 }, result: { status: "creator" } };
   }
@@ -301,7 +301,7 @@ const HELP_MOD = [
   ``,
   `🛠 <b>الإدارة</b>`,
   `<code>/ترقية</code> ترقية مشرف · <code>/تنزيل</code> تنزيل`,
-  `<code>/تثبيت</code> · <code>/الغاء_التثبيت</code> · <code>/مسح</code> مسح رسالة · <code>/تنظيف 20</code> مسح بالجملة`,
+  `<code>/تثبيت</code> (بالرد) · <code>/فك_التثبيت</code> · <code>/مسح</code> مسح رسالة · <code>/تنظيف 20</code> مسح بالجملة`,
   `<code>/قوانين</code> · <code>/وضع_القوانين</code> · <code>/المشرفين</code> · <code>/معلومات</code> · <code>/ايدي</code>`,
   ``,
   `🛡 <b>حماية وأقفال</b>`,
@@ -615,15 +615,30 @@ async function cmdDemote(env, msg, args) {
 
 async function cmdPin(env, msg, args) {
   const g = await guard(env, msg, "pin"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  if (!msg.reply_to_message) return send(env, msg.chat.id, "رد على الرسالة اللي عايز تثبتها.");
-  await api(env, "pinChatMessage", { chat_id: msg.chat.id, message_id: msg.reply_to_message.message_id, disable_notification: true });
-  return send(env, msg.chat.id, "📌 اتثبتت.");
+  if (msg.chat.type === "private") return send(env, msg.chat.id, "التثبيت بيشتغل جوه الجروب بس.");
+  if (!msg.reply_to_message) return send(env, msg.chat.id, "رد على الرسالة اللي عايز تثبتها الأول، وبعدها اكتب <code>/تثبيت</code>.");
+  const b = await botCan(env, msg.chat.id, "pin"); if (!b.ok) return send(env, msg.chat.id, b.why);
+  try {
+    await api(env, "pinChatMessage", { chat_id: msg.chat.id, message_id: msg.reply_to_message.message_id, disable_notification: true });
+  } catch (e) {
+    const d = String((e && e.message) || e).slice(0, 160);
+    return send(env, msg.chat.id, `مش قادر أثبت الرسالة.\n<code>${esc(d)}</code>\nلو الرسالة قديمة أو ممسوحة، رد على رسالة تانية.`);
+  }
+  return send(env, msg.chat.id, "📌 <b>اتثبتت</b> — لفوق 👆");
 }
 
 async function cmdUnpin(env, msg) {
   const g = await guard(env, msg, "pin"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  await api(env, "unpinChatMessage", { chat_id: msg.chat.id }).catch(() => {});
-  return send(env, msg.chat.id, "📍 اتشالت من التثبيت.");
+  if (msg.chat.type === "private") return send(env, msg.chat.id, "التثبيت بيشتغل جوه الجروب بس.");
+  const b = await botCan(env, msg.chat.id, "pin"); if (!b.ok) return send(env, msg.chat.id, b.why);
+  const one = msg.reply_to_message ? msg.reply_to_message.message_id : 0;
+  try {
+    await api(env, "unpinChatMessage", one ? { chat_id: msg.chat.id, message_id: one } : { chat_id: msg.chat.id });
+  } catch (e) {
+    const d = String((e && e.message) || e).slice(0, 160);
+    return send(env, msg.chat.id, `مش قادر أشيل التثبيت.\n<code>${esc(d)}</code>`);
+  }
+  return send(env, msg.chat.id, one ? "📍 <b>الرسالة اتشالت من التثبيت</b>" : "📍 <b>كل التثبيتات اتشالت</b>");
 }
 
 async function cmdDel(env, msg) {
@@ -6294,6 +6309,7 @@ const COMMANDS = {
   warn: cmdWarn, warns: cmdWarns, unwarn: cmdUnwarn, resetwarns: cmdResetWarns,
   promote: cmdPromote, demote: cmdDemote,
   pin: cmdPin, unpin: cmdUnpin, del: cmdDel, purge: cmdPurge,
+  "تثبيت": cmdPin, "فك_التثبيت": cmdUnpin, "فك_تثبيت": cmdUnpin, "شيل_التثبيت": cmdUnpin, "الغاء_التثبيت": cmdUnpin,
   rules: cmdRules, setrules: cmdSetRules,
   admins: cmdAdmins, info: cmdInfo, id: cmdId, report: cmdReport,
   settings: cmdSettings, warnlimit: cmdSetWarnLimit, warnaction: cmdWarnAction,
@@ -6922,7 +6938,7 @@ const AR_ALIASES = {
   "مقابله":"مقابلة","تحدي":"duel","تحدى":"duel","تحديات":"duels","انسحاب":"forfeit","انسحب":"forfeit","اقتراحات":"اقترح","مقارنه":"قارن","افكار":"فكرة",
   // أوامر إدارية بالعربي
   "فك_الحظر":"unban","فك_الكتم":"unmute","مسح_انذار":"unwarn","تصفير_الانذارات":"resetwarns",
-  "الغاء_التثبيت":"unpin","تنظيف":"purge","وضع_القوانين":"setrules","ايدي":"id","معلومات_عضو":"info",
+  "الغاء_التثبيت":"unpin","فك_التثبيت":"unpin","فك_تثبيت":"unpin","شيل_التثبيت":"unpin","الغاء_تثبيت":"unpin","تنظيف":"purge","وضع_القوانين":"setrules","ايدي":"id","معلومات_عضو":"info",
   "اقصى_حروف":"maxchars","اقصى_ايموجي":"maxemoji","وضع_الترحيب":"setwelcome","تحقق":"captcha",
   "مضاد_التخريب":"antinuke","حد_الانذارات":"warnlimit","اجراء_الانذار":"warnaction",
   "بحث_قران":"qsearch","رد_تلقائي":"trigger","الردود":"triggers","مسح_رد":"deltrigger",
@@ -9033,6 +9049,18 @@ export default {
         };
         try { await cmdMyRank(env, msg); } finally { globalThis.fetch = _f; }
         return json({ ok: true, chat, uid, reply: repId || null, text: _cap });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "pin") {
+        const chat = Number(url.searchParams.get("chat") || "0");
+        const mid = Number(url.searchParams.get("mid") || "0");
+        const act = url.searchParams.get("act") || "pin";
+        let res = null, err = null;
+        try {
+          res = act === "unpin"
+            ? await api(env, "unpinChatMessage", mid ? { chat_id: chat, message_id: mid } : { chat_id: chat })
+            : await api(env, "pinChatMessage", { chat_id: chat, message_id: mid, disable_notification: true });
+        } catch (e) { err = String((e && e.message) || e).slice(0, 200); }
+        return json({ ok: !err, chat, mid, act, res: res ? true : res, err });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "unban") {
         const chat = Number(url.searchParams.get("chat") || "0");
