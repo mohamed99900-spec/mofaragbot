@@ -786,53 +786,8 @@ async function cmdSetWelcome(env, msg, args) {
 
 const floodMap = new Map(); // best effort جوه نفس الـ isolate
 
-/* ---- كشف الشتايم: تطبيع الحروف والأرقام وتكرار الحروف، وبعدها مطابقة ---- */
-function profNorm(x) {
-  return String(x || "").toLowerCase()
-    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
-    .replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
-    .replace(/[3٣]/g, "ع").replace(/[7٧]/g, "ح").replace(/[5٥]/g, "خ").replace(/[2٢]/g, "ا").replace(/[6٦]/g, "ط").replace(/[9٩]/g, "ص")
-    .replace(/(.)\1+/g, "$1")
-    .replace(/[^\u0600-\u06FFa-z0-9]+/g, " ").trim();
-}
-const PROF_PATTERNS = [
-  /شرموط|شرموت|شرمط|شراميط/,
-  /قحب/,
-  /متناك|نياك|منيك|بتناك|نيكك/,
-  /عرص/,
-  /خوله|خولك|خولات/,
-  /(?:^| )(?:يا )?خول(?: |$)/,
-  /لبوه/,
-  /زانيه|زواني/,
-  /طيز/,
-  /كس(?:مك|مها|مه|ك(?!س)|ام|اخت|ها)/,
-  /ابن(?:ال)?(?:كلب|حرام|زنا|شرموط|قحبه|لبوه)/,
-  /يا(?:ال)?كلب|كلبابنكلب/,
-  /fuck|bitch|motherfuck|asshole|pussy|dickhead/,
-];
-function swearHit(text) {
-  const norm = profNorm(text);
-  if (!norm) return null;
-  const squash = norm.replace(/ /g, "");
-  for (const re of PROF_PATTERNS) if (re.test(norm) || re.test(squash)) return re.source;
-  return null;
-}
-// رد قصير سطر واحد — متنوّع، ومن غير أي لفظ من اللي البوت بيطرد عليه
-const SWEAR_REPLIES = [
-  "اتربّى يا قليل الأدب 🙂",
-  "خد بالك من لسانك يا محترم",
-  "يا قليل الأصل، الأدب قبل أي حاجة",
-  "لسانك ده هو اللي هيطلّعك بره",
-  "بطل قلة أدب يا بجح",
-  "كلامك مقرف يا معفن، اتكلم بأدب",
-  "انت عيل مفيش ترباية، الجروب مش ساحة",
-  "يا قذر، في ناس محترمة هنا",
-  "روح اتظبط وارجع تكلّم بأدب",
-  "مش عاجبني كلامك، وبره الجروب",
-];
-let SWEAR_IDX = 0;
-function swearReply() { const r = SWEAR_REPLIES[SWEAR_IDX % SWEAR_REPLIES.length]; SWEAR_IDX++; return r; }
-
+/* ---- 8 ديسمبر: كشف الشتايم والطرد التلقائي اتشالوا بالكامل بناءً على طلب محمد ----
+   مفيش أي طرد أو حظر أو كتم تلقائي بسبب كلام عضو. الأوامر اليدوية (حظر/طرد/كتم) زي ما هي. */
 async function automod(env, msg, grp) {
   const from = msg.from;
   if (!from || from.is_bot) return;
@@ -845,18 +800,6 @@ async function automod(env, msg, grp) {
     const m = await memberOf(env, msg.chat.id, from.id);
     return isAdminMember(m);
   };
-
-  // شتيمة في الجروب: مسح الرسالة + رد سطر واحد + طرد فوري (الأدمنز مستثنيين)
-  const swearText = String(msg.text || msg.caption || "");
-  if (swearText && swearHit(swearText) && !(await needAdminCheck())) {
-    await del(env, msg.chat.id, msg.message_id).catch(() => {});
-    await send(env, msg.chat.id, `${mention(from)} ${swearReply()}`).catch(() => {});
-    let ok = false, errTxt = "";
-    try { await api(env, "banChatMember", { chat_id: msg.chat.id, user_id: from.id }); ok = true; }
-    catch (e) { errTxt = String((e && e.message) || e).slice(0, 220); }
-    if (!ok) await run(env, `INSERT INTO errors (tg_id, kind, detail) VALUES (?, ?, ?)`, from.id, "auto:swear", errTxt).catch(() => {});
-    return true;
-  }
 
   if (grp.antilink) {
     const t = msg.text || msg.caption || "";
@@ -876,15 +819,10 @@ async function automod(env, msg, grp) {
   const kinds = msgLocks(msg);
   const longHit = grp.lock_long && grp.max_chars > 0 && String(msg.text || msg.caption || "").length > grp.max_chars;
   const emojiHit = grp.lock_emoji && grp.max_emoji > 0 && countEmoji(msg.text || msg.caption) > grp.max_emoji;
-  const bad = await badList(env, msg.chat.id).catch(() => []);
-  const low = String(msg.text || msg.caption || "").toLowerCase();
-  const badHit = bad.length > 0 && low.length > 0 && bad.some((w) => w && low.includes(String(w).toLowerCase()));
-
-  if ((kinds.some((f) => grp[f]) || longHit || emojiHit || badHit) && !(await needAdminCheck())) {
+  if ((kinds.some((f) => grp[f]) || longHit || emojiHit) && !(await needAdminCheck())) {
     await del(env, msg.chat.id, msg.message_id).catch(() => {});
     let why = "";
-    if (badHit) why = "كلمة ممنوعة";
-    else if (longHit) why = `رسالة أطول من ${grp.max_chars} حرف`;
+    if (longHit) why = `رسالة أطول من ${grp.max_chars} حرف`;
     else if (emojiHit) why = `إيموجي أكتر من ${grp.max_emoji}`;
     else why = lockLabel(kinds.find((f) => grp[f])) + " مقفول";
     await send(env, msg.chat.id, `🚫 <b>${esc(why)}</b>\n${mention(from)}`).catch(() => {});
@@ -6760,14 +6698,6 @@ async function handleGroup(env, msg) {
     if (call) return cmdBotCall(env, msg, call.rest);
   }
 
-  // قفل البوتات: أي بوت غيري بيتمدى
-  if (msg.from && msg.from.is_bot && grp.lock_bots && String(msg.from.id) !== String(env.BOT_ID || "")) {
-    await api(env, "banChatMember", { chat_id: chatId, user_id: msg.from.id }).catch(() => {});
-    await del(env, chatId, msg.message_id).catch(() => {});
-    await send(env, chatId, `🤖 <b>البوتات ممنوعة هنا</b>\nاتشال ${esc(msg.from.first_name || "بوت")}.`).catch(() => {});
-    return;
-  }
-
   // قفل رسائل الخدمة
   const serviceish = msg.pinned_message || msg.new_chat_title || msg.new_chat_photo || msg.delete_chat_photo ||
     msg.group_chat_created || msg.supergroup_chat_created || msg.channel_chat_created ||
@@ -8666,53 +8596,15 @@ async function cmdMaxEmoji(env, msg, args) {
 }
 
 /* ---- الكلمات الممنوعة ---- */
-async function badList(env, chatId) {
-  const g = await q1(env, `SELECT badwords FROM groups WHERE chat_id = ?`, chatId);
-  try { return JSON.parse((g && g.badwords) || "[]"); } catch (_) { return []; }
-}
-async function saveBad(env, chatId, arr) {
-  await setGroup(env, chatId, "badwords", JSON.stringify(arr.slice(0, 300)));
-}
-
 async function cmdBadWords(env, msg, args) {
-  const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
-  const a = (args || "").trim();
-  const [subRaw, ...rest] = a.split(/\s+/);
-  const word = rest.join(" ").trim();
-  const SUB = { "ضيف": "add", "اضف": "add", "أضف": "add", "add": "add", "شيل": "del", "امسح": "del", "del": "del",
-    "القايمة": "list", "القائمه": "list", "قايمة": "list", "list": "list", "امسح_الكل": "clear", "مسح_الكل": "clear", "clear": "clear" };
-  const sub = SUB[normAr(subRaw || "")] || SUB[subRaw || ""] || subRaw;
-  const list = await badList(env, msg.chat.id);
-  if (!sub || sub === "list") {
-    if (!list.length) return send(env, msg.chat.id, `مفيش كلمات ممنوعة — ضيفها بـ <code>/كلمات ضيف كلمة</code>`);
-    return send(env, msg.chat.id, [`<b>الكلمات الممنوعة (${list.length})</b>`, LINE, list.map((w) => `• ${esc(w)}`).join("\n")].join("\n"));
-  }
-  if (sub === "add") {
-    if (!word) return send(env, msg.chat.id, "اكتب الكلمة بعد «ضيف».");
-    if (list.includes(word)) return send(env, msg.chat.id, "الكلمة موجودة بالفعل.");
-    list.push(word); await saveBad(env, msg.chat.id, list);
-    return send(env, msg.chat.id, `اتضافت <b>${esc(word)}</b>. العدد: ${list.length}`);
-  }
-  if (sub === "del" || sub === "remove") {
-    const i = list.indexOf(word);
-    if (i < 0) return send(env, msg.chat.id, "الكلمة مش موجودة.");
-    list.splice(i, 1); await saveBad(env, msg.chat.id, list);
-    return send(env, msg.chat.id, `اتشالت <b>${esc(word)}</b>. العدد: ${list.length}`);
-  }
-  if (sub === "clear") { await saveBad(env, msg.chat.id, []); return send(env, msg.chat.id, "اتمسحت كل الكلمات."); }
-  return send(env, msg.chat.id, `الأوامر: ضيف · شيل · القايمة · امسح_الكل`);
+  // 8 ديسمبر: قائمة الكلمات الممنوعة اتشالت بالكامل — مفيش فلترة كلام خالص
+  return send(env, msg.chat.id, "🗑 <b>قائمة الكلمات الممنوعة اتشالت</b>\nمفيش أي كلمة ممنوعة ولا فلترة كلام بعد كده.");
 }
 
 /* ---- التحقق البشري ---- */
 async function startCaptcha(env, chatId, u, grp) {
-  const secs = grp.captcha_secs || 90;
-  await api(env, "restrictChatMember", { chat_id: chatId, user_id: u.id, permissions: { can_send_messages: false } }).catch(() => {});
-  await run(env, `INSERT INTO captcha (chat_id, tg_id, expires) VALUES (?, ?, ?)
-    ON CONFLICT(chat_id, tg_id) DO UPDATE SET expires = excluded.expires`, chatId, u.id, Date.now() + secs * 1000);
-  return send(env, chatId, [
-    `🛡 <b>تأكيد إنك مش روبوت</b>`, LINE,
-    `${mention(u)} اضغط الزرار خلال <b>${secs}</b> ثانية وإلا هتتشال من الجروب.`,
-  ].join("\n"), [[{ text: "✅ أنا مش روبوت", callback_data: `p:cap:${u.id}` }]]);
+  // 8 ديسمبر: التحقق البشري اتقفل — مفيش كتم ولا طرد تلقائي لعضو جديد
+  return null;
 }
 
 async function cbCaptcha(env, cb, chatId, msgId, parts) {
@@ -8734,13 +8626,8 @@ async function cbCaptcha(env, cb, chatId, msgId, parts) {
 }
 
 async function captchaSweep(env, chatId) {
-  const rows = await qa(env, `SELECT tg_id FROM captcha WHERE chat_id = ? AND expires < ?`, chatId, Date.now());
-  for (const r of rows) {
-    await api(env, "banChatMember", { chat_id: chatId, user_id: r.tg_id }).catch(() => {});
-    await api(env, "unbanChatMember", { chat_id: chatId, user_id: r.tg_id, only_if_banned: true }).catch(() => {});
-    await run(env, `DELETE FROM captcha WHERE chat_id = ? AND tg_id = ?`, chatId, r.tg_id);
-    await send(env, chatId, `⌛ <a href="tg://user?id=${r.tg_id}">عضو</a> مجاوبش على التحقق فوقته، اتشال.`).catch(() => {});
-  }
+  // 8 ديسمبر: مفيش طرد تلقائي — بنفضّي الطلبات القديمة وبس
+  await run(env, `DELETE FROM captcha WHERE chat_id = ? AND expires < ?`, chatId, Date.now()).catch(() => {});
 }
 
 /* ---- مضاد التخريب ---- */
@@ -9268,6 +9155,27 @@ export default {
         };
         try { await cmdMyRank(env, msg); } finally { globalThis.fetch = _f; }
         return json({ ok: true, chat, uid, reply: repId || null, text: _cap });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "unban") {
+        const chat = Number(url.searchParams.get("chat") || "0");
+        const uid = Number(url.searchParams.get("uid") || "0");
+        let res = null, err = null;
+        try { res = await api(env, "unbanChatMember", { chat_id: chat, user_id: uid, only_if_banned: true }); }
+        catch (e) { err = String((e && e.message) || e).slice(0, 200); }
+        return json({ ok: !err, chat, uid, res, err });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "scanbans") {
+        const chat = Number(url.searchParams.get("chat") || "0");
+        const lim = Math.min(Number(url.searchParams.get("limit") || "200"), 400);
+        const rows = await qa(env, `SELECT tg_id, name, last_at FROM cpeople WHERE chat_id = ? ORDER BY last_at DESC LIMIT ?`, chat, lim).catch(() => []);
+        const out = [];
+        for (const r of rows) {
+          try {
+            const m = await api(env, "getChatMember", { chat_id: chat, user_id: r.tg_id });
+            if (m && m.status === "kicked") out.push({ id: r.tg_id, name: r.name, last_at: r.last_at });
+          } catch (e) { /* مش موجود */ }
+        }
+        return json({ ok: true, chat, checked: rows.length, kicked: out });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "chatm") {
         const chat = Number(url.searchParams.get("chat") || "0");
