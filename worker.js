@@ -300,7 +300,7 @@ const HELP_MOD = [
   `⚖️ <b>العقوبات</b> — بالرد على العضو`,
   `<code>/حظر</code> حظر · <code>/فك_الحظر</code> فك الحظر · <code>/طرد</code> طرد`,
   `<code>/كتم 10m</code> كتم · <code>/فك_الكتم</code> فك الكتم`,
-  `<code>/تحذير</code> إنذار · <code>/انذارات</code> العدد · <code>/مسح_انذار</code> مسح · <code>/تصفير_الانذارات</code> تصفير`,
+  `<code>/تحذير</code> إنذار (بيخصم 20 نقطة، وبيتأكد منك قبل التنفيذ) · <code>/انذارات</code> العدد · <code>/مسح_انذار</code> مسح · <code>/تصفير_الانذارات</code> تصفير`,
   ``,
   `🛠 <b>الإدارة</b>`,
   `<code>/ترقية</code> ترقية مشرف · <code>/تنزيل</code> تنزيل`,
@@ -575,22 +575,62 @@ async function cmdWarn(env, msg, args) {
   if (t.err) return send(env, msg.chat.id, t.err);
   const p = await protectedTarget(env, msg.chat.id, t.id); if (p) return send(env, msg.chat.id, p);
   const reason = (args || "").replace(/^\d{4,}\s*/, "").trim() || "من غير سبب مكتوب";
-  const w = await addWarn(env, msg.chat.id, t.id, reason);
-  await run(env, `UPDATE points SET points = MAX(0, points - 20) WHERE chat_id = ? AND tg_id = ?`, msg.chat.id, t.id);
+  await xInit(env);
   const grp = await getGroup(env, msg.chat.id);
   let limit = grp.warn_limit || 3;
   if ((await getRank(env, msg.chat.id, t.id)) === "vip") limit += 1;
+  const w = await warnsOf(env, msg.chat.id, t.id);
+  const id = xrId();
+  await run(env, `INSERT INTO warnpend (id, chat_id, admin_id, target_id, reason, created_at) VALUES (?, ?, ?, ?, ?, strftime('%s','now'))`,
+    id, msg.chat.id, msg.from.id, t.id, reason).catch(() => {});
+  const kb = [[
+    { text: "✅ نفّذ الإنذار", callback_data: `p:wy:${id}` },
+    { text: "❌ بلاش", callback_data: `p:wn:${id}` },
+  ]];
+  return send(env, msg.chat.id, [
+    `⚠️ <b>إنذار</b>`,
+    LINE,
+    mention(t),
+    `السبب: ${esc(reason)}`,
+    ``,
+    `هيتسجل: إنذار <b>${w.count + 1}</b> من <b>${limit}</b>`,
+    `وهيتخصم من رصيده: <b>20 نقطة</b>`,
+    ``,
+    `<i>مفيش حاجة هتتنفذ غير لما تدوس «نفّذ».</i>`,
+  ].join("\n"), kb, { reply_to_message_id: msg.message_id });
+}
 
-  // الإنذارات بتتسجل وتتعرض بس — مفيش أي إجراء تلقائي على العضو (قرار محمد، 8 ديسمبر)
-  if (w.count >= limit) {
-    return send(env, msg.chat.id, [
-      `⚠️ <b>وصل حد الإنذارات</b>`,
-      `${mention(t)} — <b>${w.count}</b> من <b>${limit}</b>`,
-      ``,
-      `<i>البوت مش بيعمل أي حاجة لوحده. لو عايز تكتمه: /كتم · تحظره: /حظر · تطرده: /طرد</i>`,
-    ].join("\n"));
+async function cbWarnDo(env, cb, chatId, msgId, parts, yes) {
+  if (!(await isStaff(env, chatId, cb.from.id))) return answerCb(env, cb.id, "الأمر ده للأدمن بس");
+  const row = await q1(env, `SELECT * FROM warnpend WHERE id = ?`, parts[1] || "").catch(() => null);
+  if (!row) {
+    await answerCb(env, cb.id, "الطلب ده قديم");
+    return edit(env, chatId, msgId, `الطلب ده قديم — اكتب الأمر من جديد.`).catch(() => {});
   }
-  return send(env, msg.chat.id, `⚠️ <b>إنذار</b>\n${mention(t)}\nالسبب: ${esc(reason)}\nالإنذارات: <b>${w.count}/${limit}</b>\n💸 -20 نقطة من رصيده`);
+  await run(env, `DELETE FROM warnpend WHERE id = ?`, row.id).catch(() => {});
+  if (!yes) {
+    await answerCb(env, cb.id, "تمام، اتلغى");
+    return edit(env, chatId, msgId, `❌ <b>اتلغى</b> — مفيش إنذار ومفيش خصم.`).catch(() => {});
+  }
+  const tid = Number(row.target_id);
+  const reason = row.reason || "من غير سبب مكتوب";
+  const w = await addWarn(env, chatId, tid, reason);
+  await run(env, `UPDATE points SET points = MAX(0, points - 20) WHERE chat_id = ? AND tg_id = ?`, chatId, tid).catch(() => {});
+  const grp = await getGroup(env, chatId);
+  let limit = grp.warn_limit || 3;
+  if ((await getRank(env, chatId, tid)) === "vip") limit += 1;
+  await answerCb(env, cb.id, "اتنفذ");
+  const lines = [
+    `⚠️ <b>إنذار</b>`,
+    `<a href="tg://user?id=${tid}">العضو</a>`,
+    `السبب: ${esc(reason)}`,
+    `الإنذارات: <b>${w.count}/${limit}</b>`,
+    `💸 -20 نقطة من رصيده`,
+  ];
+  if (w.count >= limit) {
+    lines.push(``, `⚠️ <b>وصل حد الإنذارات</b> — البوت مش بيعمل حاجة لوحده. لو عايز تكتمه: /كتم · تحظره: /حظر · تطرده: /طرد`);
+  }
+  return edit(env, chatId, msgId, lines.join("\n")).catch(() => {});
 }
 
 async function cmdWarns(env, msg, args) {
@@ -3988,6 +4028,7 @@ async function xInit(env) {
     `CREATE TABLE IF NOT EXISTS ach (chat_id INTEGER, tg_id INTEGER, key TEXT, ts INTEGER, PRIMARY KEY(chat_id, tg_id, key))`,
     `CREATE TABLE IF NOT EXISTS bets (duel_id TEXT, chat_id INTEGER, uid INTEGER, name TEXT, slot INTEGER, amt INTEGER, settled INTEGER DEFAULT 0, PRIMARY KEY(duel_id, uid))`,
     `CREATE TABLE IF NOT EXISTS market (id TEXT PRIMARY KEY, chat_id INTEGER, seller INTEGER, sname TEXT, text TEXT, price INTEGER, status TEXT, buyer INTEGER, msg_id INTEGER, created_at INTEGER)`,
+    `CREATE TABLE IF NOT EXISTS warnpend (id TEXT PRIMARY KEY, chat_id INTEGER, admin_id INTEGER, target_id INTEGER, reason TEXT, created_at INTEGER)`,
   ];
   for (const sql of T) await env.DB.prepare(sql).run().catch(() => {});
   XR_READY = true;
@@ -5904,6 +5945,8 @@ async function cbPlay(env, cb, chatId, msgId, tgId, data) {
   if (action === "tsb") return cbTasbih(env, cb, chatId, msgId, tgId, parts);
   if (action === "lk") return cbLock(env, cb, chatId, msgId, parts);
   if (action === "ub") return cbUnban(env, cb, chatId, msgId, parts);
+  if (action === "wy") return cbWarnDo(env, cb, chatId, msgId, parts, true);
+  if (action === "wn") return cbWarnDo(env, cb, chatId, msgId, parts, false);
   if (action === "ai") return cbAi(env, cb, chatId, msgId, tgId, parts);
   if (action === "img") return cbImg(env, cb, chatId, msgId, tgId, parts);
   if (action === "aig") return cbAiGroup(env, cb, chatId, msgId, tgId, parts);
