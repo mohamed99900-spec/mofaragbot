@@ -8532,7 +8532,7 @@ async function cmdMyRank(env, msg) {
     const full = !!(m.can_restrict_members && m.can_delete_messages && m.can_promote_members);
     line = full
       ? (m.custom_title ? `🛡 <b>ادمن</b> — ${esc(m.custom_title)}` : "🛡 <b>ادمن</b>")
-      : `⭐ <b>انت مشرف</b>${m.custom_title ? " — " + esc(m.custom_title) : ""}`;
+      : `⭐ <b>انت مدير</b>${m.custom_title ? " — " + esc(m.custom_title) : ""}`;
   }
   else if (st === "restricted") line = "🔇 <b>عضو مقيد</b> — ممنوع يكتب";
   else if (st === "left") line = "🚪 <b>مش موجود في الجروب</b> — ساب الجروب";
