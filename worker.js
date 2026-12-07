@@ -4692,15 +4692,17 @@ async function vidProbe(env) {
 async function runCron(env) {
   if (!env.DB) return;
   await xInit(env);
-  await vidProbe(env).catch(() => {});
-  await cronMore(env).catch(() => {});
-  await ytCron(env).catch(() => {});
-  await cronMore3(env).catch(() => {});
-  await slCron(env).catch(() => {});
+  // المهام اللي المستخدم مستنيها بتحصل الأول (مؤقتات الجروب والتذكيرات)،
+  // لأن cron بياخد وقت محدود ولو المهام التقيلة قبله خدت الوقت كله بيضيع
+  await grpTimerCron(env).catch(() => {});
   await remCron(env).catch(() => {});
   await duelRemind(env, DUEL_REMIND_MS).catch(() => {});
   await duelExpire(env, DUEL_PENDING_MS).catch(() => {});
-  await grpTimerCron(env).catch(() => {});
+  await slCron(env).catch(() => {});
+  await cronMore3(env).catch(() => {});
+  await cronMore(env).catch(() => {});
+  await ytCron(env).catch(() => {});
+  await vidProbe(env).catch(() => {});
   const nowT = Date.now();
   // بطولة اتفتح تسجيلها ومحدش بدأها، أو بطولة واقفة يوم كامل: بنقفلها عشان متقفلش الجروب
   const staleReg = await qa(env, `SELECT id, chat_id, msg_id FROM tours WHERE status = 'reg' AND created_at < ?`, nowT - 3600000).catch(() => []);
@@ -8673,14 +8675,14 @@ const OPEN_PERMS = {
   can_send_messages: true, can_send_audios: true, can_send_documents: true, can_send_photos: true,
   can_send_videos: true, can_send_video_notes: true, can_send_voice_notes: true, can_send_polls: true,
   can_send_other_messages: true, can_add_web_page_previews: true, can_invite_users: true,
-  can_change_info: false, can_pin_messages: false,
+  can_react_to_messages: true, can_change_info: false, can_pin_messages: false,
 };
 // القفل بيمنع الكتابة بس — معاينة/فتح الروابط تفضل شغالة للرسايل القديمة
 const CLOSE_PERMS = {
   can_send_messages: false, can_send_audios: false, can_send_documents: false, can_send_photos: false,
   can_send_videos: false, can_send_video_notes: false, can_send_voice_notes: false, can_send_polls: false,
   can_send_other_messages: false, can_add_web_page_previews: true, can_invite_users: true,
-  can_change_info: false, can_pin_messages: false,
+  can_react_to_messages: false, can_change_info: false, can_pin_messages: false,
 };
 
 // use_independent_chat_permissions لازم تبقى true، وإلا تيليجرام بيفهم can_add_web_page_previews=true
@@ -9098,6 +9100,17 @@ export default {
           } catch (e) { out.push({ chat: g.chat_id, title: String(g.title || "").slice(0, 40), err: String((e && e.message) || e).slice(0, 140) }); }
         }
         return json({ ok: true, bot: env.BOT_ID || null, groups: out });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "openperm") {
+        const chat = Number(url.searchParams.get("chat") || "0");
+        const mode = url.searchParams.get("mode") || "read";
+        const g1 = await api(env, "getChat", { chat_id: chat }).catch((e) => ({ err: String((e && e.message) || e) }));
+        let act = null;
+        if (mode === "open" || mode === "close") {
+          try { await setGrpPerms(env, chat, mode === "open"); act = "ok"; } catch (e) { act = String((e && e.message) || e); }
+        }
+        const g2 = await api(env, "getChat", { chat_id: chat }).catch((e) => ({ err: String((e && e.message) || e) }));
+        return json({ ok: true, chat, mode, act, title: (g1 && g1.title) || null, before: (g1 && g1.permissions) || g1.err || null, after: (g2 && g2.permissions) || g2.err || null });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "start") {
         const tg = Number(url.searchParams.get("to") || String(env.ADMIN_IDS || "0").split(",")[0] || 0);
