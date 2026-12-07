@@ -9160,8 +9160,9 @@ export default {
           return json({ ok: true, chat, mode, cleared: true });
         }
         const g = await api(env, "getChat", { chat_id: chat }).catch((e) => ({ err: String((e && e.message) || e) }));
+        const cnt = await api(env, "getChatMemberCount", { chat_id: chat }).catch(() => null);
         const row = await qa(env, `SELECT perms, saved_at FROM gperms WHERE chat_id = ?`, chat).catch(() => []);
-        return json({ ok: true, chat, mode, title: (g && g.title) || null, live: (g && g.permissions) || g.err || null,
+        return json({ ok: true, chat, mode, count: cnt, title: (g && g.title) || null, live: (g && g.permissions) || g.err || null,
           saved: row && row[0] ? { perms: row[0].perms, saved_at: row[0].saved_at } : null });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "openperm") {
