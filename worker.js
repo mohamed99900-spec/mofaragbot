@@ -6540,6 +6540,8 @@ COMMANDS["تقرير_الاقتصاد"] = cmdEconReport;
 COMMANDS["استرداد"] = cmdRefund;
 COMMANDS["تصفير_الاقتصاد"] = cmdEconReset;
 COMMANDS["سلو_مود"] = cmdSlowTip;
+COMMANDS["رتبتي"] = cmdMyRank; COMMANDS["رتبتى"] = cmdMyRank; COMMANDS["myrank"] = cmdMyRank; COMMANDS["rankme"] = cmdMyRank;
+
 COMMANDS["اسئلة"] = cmdFaq;COMMANDS["اسئلة"] = cmdFaq;
 COMMANDS["مواقيت"] = cmdPrayerTimes; COMMANDS["مواقيت_الصلاة"] = cmdPrayerTimes; COMMANDS["salat"] = cmdPrayerTimes; COMMANDS["prayer"] = cmdPrayerTimes;
 COMMANDS["مدينتي"] = cmdCity; COMMANDS["المدينة"] = cmdCity; COMMANDS["city"] = cmdCity;
@@ -6699,7 +6701,7 @@ async function handlePrivate(env, msg) {
       "نكتة","فرفشة","فزورة","حزورة","مثل","امثال","أمثال",
       "مواقيت","مواقيت_الصلاة","salat","prayer","مدينتي","المدينة","city","تنبيه_الصلاة","تنبيه","طقس","weather",
       "فكرني","ذكرني","remind","تذكيراتي","reminders","مذاكرة","بومودورو","study","pomo",
-      "رصيد","تصفير"];
+      "رصيد","تصفير","رتبتي","رتبتى","myrank","rankme"];
     // المقارنة بعد تطبيع الهمزات/التاء/الياء وشيل «ال» التعريف: «الالعاب» = «الألعاب» = «العاب»
     const hit = Object.keys(COMMANDS).find((x) => sameName(x, cmd.name) && PLAY.some((p) => sameName(p, x)));
     if (hit) {
@@ -8494,6 +8496,56 @@ async function rankOf(env, chatId, tgId) {
   return "";
 }
 
+/* ---------- «رتبتي»: رتبة العضو من تيليجرام ---------- */
+async function cmdMyRank(env, msg) {
+  const chat = msg.chat;
+  const rep = msg.reply_to_message && msg.reply_to_message.from ? msg.reply_to_message.from : null;
+  const target = rep || msg.from;
+  const isSelf = target.id === msg.from.id;
+  const nm = esc(target.first_name || target.username || "العضو");
+  const reply = (t) => send(env, chat.id, t, null, { reply_to_message_id: msg.message_id }).catch(() => {});
+
+  if (chat.type === "private") {
+    if (isOwner(env, msg.from.id)) {
+      return reply(`👑 <b>انت دكر المجموعة</b>\nانت مالك البوت — كل الأوامر والصلاحيات معاك.`);
+    }
+    return reply(`💬 <b>ده شات خاص</b>\nمفيش رتب في الخاص — الرتب بتتحدد جوه الجروبات.`);
+  }
+
+  if (target.is_bot) return reply(`🤖 <b>${nm}</b> بوت — البوتات مالها رتب جوه الجروب.`);
+
+  let m = null, err = "";
+  try { m = await api(env, "getChatMember", { chat_id: chat.id, user_id: target.id }); }
+  catch (e) { err = String((e && e.message) || e).slice(0, 140); }
+
+  const head = isSelf ? `👤 <b>رتبتك</b>` : `👤 <b>رتبة ${nm}</b>`;
+  if (!m) {
+    const nf = /user not found|member not found|participant/i.test(err);
+    return reply(`${head}\n${nf ? "🚪 <b>مش موجود في الجروب</b> — مفيش عضو بالحساب ده جوه الجروب." : "مش قادر أجيب الرتبة من تيليجرام.\n<code>" + esc(err) + "</code>"}`);
+  }
+
+  const st = m.status;
+  let line;
+  if (st === "creator") line = "👑 <b>انت دكر المجموعة</b>";
+  else if (st === "administrator") {
+    // أدمن بكل الصلاحيات = ادمن · أدمن بصلاحيات محدودة = مشرف
+    const full = !!(m.can_restrict_members && m.can_delete_messages && m.can_promote_members);
+    line = full
+      ? (m.custom_title ? `🛡 <b>ادمن</b> — ${esc(m.custom_title)}` : "🛡 <b>ادمن</b>")
+      : `⭐ <b>انت مشرف</b>${m.custom_title ? " — " + esc(m.custom_title) : ""}`;
+  }
+  else if (st === "restricted") line = "🔇 <b>عضو مقيد</b> — ممنوع يكتب";
+  else if (st === "left") line = "🚪 <b>مش موجود في الجروب</b> — ساب الجروب";
+  else if (st === "kicked") line = "⛔ <b>اتشال من الجروب</b>";
+  else line = "👤 <b>عضو كحيان 😂</b>";
+
+  const extra = [];
+  const br = await getRank(env, chat.id, target.id).catch(() => "");
+  if (br && rankLabel(br) && st !== "creator") extra.push(`رتبته في البوت: <b>${rankLabel(br)}</b>`);
+  if (isOwner(env, target.id) && st !== "creator") extra.push("👑 ده كمان <b>مالك البوت</b>");
+  return reply([head, line, ...extra].join("\n"));
+}
+
 async function cmdRank(env, msg, args) {
   const g = await guard(env, msg, "promote"); if (!g.ok) return send(env, msg.chat.id, g.why);
   const target = msg.reply_to_message && msg.reply_to_message.from;
@@ -9189,6 +9241,37 @@ export default {
           } catch (e) { out.push({ chat: g.chat_id, title: String(g.title || "").slice(0, 40), err: String((e && e.message) || e).slice(0, 140) }); }
         }
         return json({ ok: true, bot: env.BOT_ID || null, groups: out });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "myrank") {
+        const chat = Number(url.searchParams.get("chat") || "0");
+        const uid = Number(url.searchParams.get("uid") || "0");
+        const repId = Number(url.searchParams.get("reply") || "0");
+        const priv = url.searchParams.get("type") === "private";
+        const msg = {
+          message_id: Math.floor(Date.now() / 1000) % 100000,
+          chat: priv ? { id: chat, type: "private", first_name: "محمد" } : { id: chat, type: "supergroup", title: "t" },
+          from: { id: uid, is_bot: false, first_name: "تجربة" },
+          ...(repId ? { reply_to_message: { message_id: 2, from: { id: repId, is_bot: false, first_name: "عضو" }, chat: { id: chat, type: priv ? "private" : "supergroup" } } } : {}),
+        };
+        const _f = globalThis.fetch;
+        const _cap = [];
+        globalThis.fetch = async (u, o) => {
+          try { if (String(u).includes("/sendMessage")) _cap.push(JSON.parse(o.body).text); } catch (_) {}
+          return _f(u, o);
+        };
+        try { await cmdMyRank(env, msg); } finally { globalThis.fetch = _f; }
+        return json({ ok: true, chat, uid, reply: repId || null, text: _cap });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "chatm") {
+        const chat = Number(url.searchParams.get("chat") || "0");
+        const uid = Number(url.searchParams.get("uid") || "8368500979");
+        const safe = async (fn) => { try { return await fn(); } catch (e) { return { error: String((e && e.message) || e).slice(0, 160) }; } };
+        return json({
+          ok: true,
+          chat: await safe(() => api(env, "getChat", { chat_id: chat })),
+          admins: await safe(() => api(env, "getChatAdministrators", { chat_id: chat })),
+          member: await safe(() => api(env, "getChatMember", { chat_id: chat, user_id: uid })),
+        });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "backup") {
         const mode = url.searchParams.get("mode") || "list";
