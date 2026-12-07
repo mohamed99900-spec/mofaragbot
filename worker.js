@@ -8694,10 +8694,48 @@ const CLOSE_PERMS = {
 
 // use_independent_chat_permissions لازم تبقى true، وإلا تيليجرام بيفهم can_add_web_page_previews=true
 // على إنها can_send_messages=true (يعني الجروب هيتفتح بالغلط)
+// بنحفظ صلاحيات الجروب الأصلية قبل أي قفل، ونرجّعها زي ما كانت بالظبط بعد الفتح
+async function gpInit(env) {
+  if (!env.DB) return;
+  await run(env, `CREATE TABLE IF NOT EXISTS gperms (chat_id INTEGER PRIMARY KEY, perms TEXT, saved_at INTEGER)`).catch(() => {});
+}
+
+async function grpPermsSave(env, chatId) {
+  if (!env.DB) return null;
+  await gpInit(env);
+  const ex = await qa(env, `SELECT chat_id FROM gperms WHERE chat_id = ?`, chatId).catch(() => []);
+  if (ex && ex.length) return "already";
+  let cur = null;
+  try { const c = await api(env, "getChat", { chat_id: chatId }); cur = c && c.permissions ? c.permissions : null; } catch (e) { return "getChat:" + String((e && e.message) || e).slice(0, 120); }
+  if (!cur) return "no-perms";
+  await run(env, `INSERT INTO gperms (chat_id, perms, saved_at) VALUES (?, ?, ?) ON CONFLICT(chat_id) DO NOTHING`, chatId, JSON.stringify(cur), Date.now()).catch(() => {});
+  return "saved";
+}
+
+async function grpPermsTake(env, chatId) {
+  if (!env.DB) return null;
+  await gpInit(env);
+  const rows = await qa(env, `SELECT perms FROM gperms WHERE chat_id = ?`, chatId).catch(() => []);
+  if (!rows || !rows.length) return null;
+  let p = null;
+  try { p = JSON.parse(rows[0].perms); } catch (e) { p = null; }
+  await run(env, `DELETE FROM gperms WHERE chat_id = ?`, chatId).catch(() => {});
+  return p && typeof p === "object" ? p : null;
+}
+
 async function setGrpPerms(env, chatId, open) {
+  let perms = open ? OPEN_PERMS : CLOSE_PERMS;
+  if (open) {
+    // الفتح بيرجّع الحالة اللي كانت قبل القفل؛ لو مفيش لقطة محفوظة بنرجع للمجموعة الكاملة
+    const saved = await grpPermsTake(env, chatId).catch(() => null);
+    if (saved) perms = saved;
+  } else {
+    // القفل بيحفظ الأول — مرة واحدة بس عشان قفل متكرر ما يحفظش حالة مقفولة
+    await grpPermsSave(env, chatId).catch(() => {});
+  }
   return api(env, "setChatPermissions", {
     chat_id: chatId,
-    permissions: open ? OPEN_PERMS : CLOSE_PERMS,
+    permissions: perms,
     use_independent_chat_permissions: true,
   });
 }
@@ -9107,6 +9145,24 @@ export default {
           } catch (e) { out.push({ chat: g.chat_id, title: String(g.title || "").slice(0, 40), err: String((e && e.message) || e).slice(0, 140) }); }
         }
         return json({ ok: true, bot: env.BOT_ID || null, groups: out });
+      }
+      if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "gperm") {
+        const chat = Number(url.searchParams.get("chat") || "0");
+        const mode = url.searchParams.get("mode") || "read";
+        await gpInit(env);
+        if (mode === "save") {
+          const r = await grpPermsSave(env, chat).catch((e) => "err:" + String((e && e.message) || e));
+          const row = await qa(env, `SELECT perms, saved_at FROM gperms WHERE chat_id = ?`, chat).catch(() => []);
+          return json({ ok: true, chat, mode, res: r, row: row && row[0] ? { perms: row[0].perms, saved_at: row[0].saved_at } : null });
+        }
+        if (mode === "clear") {
+          await run(env, `DELETE FROM gperms WHERE chat_id = ?`, chat).catch(() => {});
+          return json({ ok: true, chat, mode, cleared: true });
+        }
+        const g = await api(env, "getChat", { chat_id: chat }).catch((e) => ({ err: String((e && e.message) || e) }));
+        const row = await qa(env, `SELECT perms, saved_at FROM gperms WHERE chat_id = ?`, chat).catch(() => []);
+        return json({ ok: true, chat, mode, title: (g && g.title) || null, live: (g && g.permissions) || g.err || null,
+          saved: row && row[0] ? { perms: row[0].perms, saved_at: row[0].saved_at } : null });
       }
       if (url.pathname === "/health" && url.searchParams.get("k") === DBG_KEY && url.searchParams.get("probe") === "openperm") {
         const chat = Number(url.searchParams.get("chat") || "0");
