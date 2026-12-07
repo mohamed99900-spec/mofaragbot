@@ -581,18 +581,14 @@ async function cmdWarn(env, msg, args) {
   let limit = grp.warn_limit || 3;
   if ((await getRank(env, msg.chat.id, t.id)) === "vip") limit += 1;
 
+  // الإنذارات بتتسجل وتتعرض بس — مفيش أي إجراء تلقائي على العضو (قرار محمد، 8 ديسمبر)
   if (w.count >= limit) {
-    const action = grp.warn_action || "mute";
-    if (action === "ban") await api(env, "banChatMember", { chat_id: msg.chat.id, user_id: t.id }).catch(() => {});
-    else if (action === "kick") {
-      await api(env, "banChatMember", { chat_id: msg.chat.id, user_id: t.id }).catch(() => {});
-      await api(env, "unbanChatMember", { chat_id: msg.chat.id, user_id: t.id, only_if_banned: true }).catch(() => {});
-    } else {
-      await api(env, "restrictChatMember", { chat_id: msg.chat.id, user_id: t.id, permissions: { can_send_messages: false } }).catch(() => {});
-    }
-    await resetWarns(env, msg.chat.id, t.id);
-    const verb = action === "ban" ? "حظر" : action === "kick" ? "طرد" : "كتم";
-    return send(env, msg.chat.id, `⛔ <b>${verb}</b>\n${mention(t)} وصل ${limit} إنذارات.`);
+    return send(env, msg.chat.id, [
+      `⚠️ <b>وصل حد الإنذارات</b>`,
+      `${mention(t)} — <b>${w.count}</b> من <b>${limit}</b>`,
+      ``,
+      `<i>البوت مش بيعمل أي حاجة لوحده. لو عايز تكتمه: /كتم · تحظره: /حظر · تطرده: /طرد</i>`,
+    ].join("\n"));
   }
   return send(env, msg.chat.id, `⚠️ <b>إنذار</b>\n${mention(t)}\nالسبب: ${esc(reason)}\nالإنذارات: <b>${w.count}/${limit}</b>\n💸 -20 نقطة من رصيده`);
 }
@@ -765,7 +761,7 @@ function panelText(env, grp, chatTitle) {
     `🌊 منع السبام: <b>اتشال</b>`,
     `👋 الترحيب: <b>${onOff(grp.welcome_on)}</b>`,
     `⚠️ حد الإنذارات: <b>${grp.warn_limit || 3}</b>`,
-    `⚖️ عقوبة الحد: <b>${grp.warn_action === "ban" ? "حظر" : grp.warn_action === "kick" ? "طرد" : "كتم"}</b>`,
+    `⚖️ عقوبة الحد: <b>اتشالت</b> — البوت مش بيعمل حاجة لوحده`,
     LINE,
     `<i>اضغط على أي سطر لتغييره</i>`,
   ].join("\n");
@@ -800,7 +796,7 @@ async function cmdSetWarnLimit(env, msg, args) {
   const n = parseInt((args || "").trim(), 10);
   if (!n || n < 1 || n > 10) return send(env, msg.chat.id, "اكتب رقم من 1 لـ 10.");
   await setGroup(env, msg.chat.id, "warn_limit", n);
-  return send(env, msg.chat.id, `حد الإنذارات بقى <b>${n}</b>.`);
+  return send(env, msg.chat.id, `حد الإنذارات بقى <b>${n}</b> — عند الرقم ده البوت بينبّه الأدمن بس، ومش بيعمل حاجة لوحده.`);
 }
 
 async function cmdWarnAction(env, msg, args) {
@@ -808,9 +804,11 @@ async function cmdWarnAction(env, msg, args) {
   let v = (args || "").trim().toLowerCase();
   const arMap = { "كتم": "mute", "حظر": "ban", "طرد": "kick", "mute": "mute", "ban": "ban", "kick": "kick" };
   v = arMap[normAr(v)] || arMap[v] || v;
-  if (!["mute", "ban", "kick"].includes(v)) return send(env, msg.chat.id, "اكتب: /اجراء_الانذار كتم أو حظر أو طرد");
-  await setGroup(env, msg.chat.id, "warn_action", v);
-  return send(env, msg.chat.id, `عقوبة الحد بقت <b>${v === "ban" ? "حظر" : v === "kick" ? "طرد" : "كتم"}</b>.`);
+  return send(env, msg.chat.id, [
+    `الإجراء التلقائي عند حد الإنذارات <b>متقفل</b>.`,
+    ``,
+    `الإنذارات بتتسجل وتتعرض للأدمن، والبوت مش بيكتم ولا بيحظر ولا بيطرد حد لوحده — العقوبة بتبقى بإيدك من /كتم أو /حظر أو /طرد.`,
+  ].join("\n"));
 }
 
 async function cmdWelcome(env, msg, args) {
@@ -6888,9 +6886,7 @@ async function handleCallback(env, cb) {
       const next = (grp.warn_limit || 3) >= 5 ? 2 : (grp.warn_limit || 3) + 1;
       await setGroup(env, chatId, "warn_limit", next);
     } else if (action === "wa") {
-      const order = ["mute", "kick", "ban"];
-      const cur = order.indexOf(grp.warn_action || "mute");
-      await setGroup(env, chatId, "warn_action", order[(cur + 1) % 3]);
+      return answerCb(env, cb.id, "مفيش عقوبة تلقائية — الإنذارات بتتسجل بس");
     }
     const fresh = await getGroup(env, chatId);
     await answerCb(env, cb.id, "اتغير");
