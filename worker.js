@@ -6957,11 +6957,46 @@ async function cannedReply(env, msg) {
   return true;
 }
 
+/* أمر من غير سلاش: مسموح لو الرسالة موجّهة للبوت، أو من أدمن وورا الأمر وسيط واضح
+   (زي «حظر @user» أو «قفل 12 ساعة»). «قفل» لوحدها أو كلام عادي = مفيش أي حاجة. */
+/* نفس فكرة plainCommand بس بتقبل وسيط واضح (منشن/آي دي/مدة) مع أي أمر */
+function plainCommandLoose(text) {
+  const raw = String(text || "").trim().replace(/[؟?!.,،؛:]+$/g, "").trim();
+  if (!raw || raw.startsWith("/")) return null;
+  const parts = raw.split(/\s+/);
+  const first = parts[0];
+  if (!/^[\u0600-\u06FF_]+$/.test(first)) return null;
+  const hit = plainIndex().get(normAr(first));
+  if (!hit || !COMMANDS[hit]) return null;
+  const rest = parts.slice(1).join(" ").trim();
+  if (!rest) return { name: hit, args: "" };
+  if (!/^(@[A-Za-z0-9_]{3,32}|\d{4,}|\d{1,3}\s*(دقيقه|دقيقة|دقايق|ساعه|ساعة|ساعات|يوم|ايام|أيام))$/.test(rest)) return null;
+  return { name: hit, args: rest };
+}
+
+function stripBotMention(env, text) {
+  const me = String(env.BOT_USERNAME || "MoFaragBot");
+  return String(text || "").replace(new RegExp("@" + me, "gi"), " ").replace(/\s+/g, " ").trim();
+}
+
+function strictPlainArg(text) {
+  const parts = String(text || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return false;
+  const rest = parts.slice(1).join(" ").trim();
+  return /^(@[A-Za-z0-9_]{3,32}|\d{4,}|\d{1,3}\s*(دقيقه|دقيقة|دقايق|ساعه|ساعة|ساعات|يوم|ايام|أيام))$/.test(rest);
+}
+
 async function handleGroup(env, msg) {
   if (await swearGuard(env, msg)) return;
   const chatId = msg.chat.id;
   if (await cannedReply(env, msg).catch(() => false)) return;
   const ADDRESSED = botAddressed(env, msg);
+  const bareText = msg.text ? stripBotMention(env, msg.text) : "";
+  const pc0 = bareText ? (plainCommand(bareText) || plainCommandLoose(bareText)) : null;
+  // الرسالة كلها = اسم الأمر لوحده، أو اسم الأمر + وسيط واضح → تتنفذ من غير منشن
+  const wholeCommand = !!pc0 && (bareText.split(/\s+/).filter(Boolean).length === 1 || strictPlainArg(bareText));
+  // «حظر @user» من غير منشن = أمر كامل بوسيطه
+  const PLAIN_OK = ADDRESSED || wholeCommand;
   const grp = await getGroup(env, chatId);
   await touchPerson(env, chatId, msg.from).catch(() => {});
 
@@ -6969,7 +7004,7 @@ async function handleGroup(env, msg) {
   await captchaSweep(env, chatId).catch(() => {});
   await closeSweep(env, chatId, grp).catch(() => {});
   // فتح/قفل الجروب بمؤقت: «افتح الجروب 12 ساعة» / «اقفل الجروب 12 ساعة»
-  if (ADDRESSED && msg.from && !msg.from.is_bot && msg.text) {
+  if (PLAIN_OK && msg.from && !msg.from.is_bot && msg.text) {
     const gtReq = groupTimerPhrase(msg.text);
     if (gtReq) return cmdGroupTimer(env, msg, gtReq);
   }
@@ -7005,7 +7040,7 @@ async function handleGroup(env, msg) {
     return;
   }
   if (msg.text && !msg.text.startsWith("/") && await wgInput(env, msg).catch(() => false)) return;
-  const pc = ADDRESSED ? plainCommand(msg.text) : null;
+  const pc = PLAIN_OK ? pc0 : null;
   const cmd = msg.text ? parseCommand(pc ? "/" + pc.name + (pc.args ? " " + pc.args : "") : msg.text) : null;
 
   if (cmd) {
@@ -7025,7 +7060,7 @@ async function handleGroup(env, msg) {
 
   // أوامر تشغيل/إيقاف بالعربي: "قفل الجروب"، "قفل الشات 30 دقيقة"
   if (msg.text && !msg.text.startsWith("/")) {
-    const tg2 = ADDRESSED ? togglePhrase(msg.text) : null;
+    const tg2 = PLAIN_OK ? togglePhrase(msg.text) : null;
     if (tg2 && COMMANDS[tg2.cmd]) {
       const okStaff = await isStaff(env, chatId, msg.from.id);
       if (!okStaff) return send(env, chatId, `الأمر ده للأدمنز بس 🙂`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
@@ -7036,7 +7071,7 @@ async function handleGroup(env, msg) {
 
   // حذف بالجملة: "حذف 500 رسالة"
   if (msg.text && !msg.text.startsWith("/")) {
-    const pi = ADDRESSED ? purgeIntent(msg.text) : null;
+    const pi = PLAIN_OK ? purgeIntent(msg.text) : null;
     if (pi) {
       const staff = await isStaff(env, chatId, msg.from.id);
       if (!staff) return send(env, chatId, `الحذف بالجملة للأدمنز بس 🙂`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
@@ -7055,7 +7090,7 @@ async function handleGroup(env, msg) {
   }
 
   // أوامر عربية بالعامية: رد على العضو واكتب الفعل
-  if (ADDRESSED && msg.text && !msg.text.startsWith("/")) {
+  if (PLAIN_OK && msg.text && !msg.text.startsWith("/")) {
     const ph = adminPhrase(msg.text);
     if (ph) {
       const okStaff = await isStaff(env, chatId, msg.from.id);
