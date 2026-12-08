@@ -6719,6 +6719,8 @@ const SWEAR_KICK_WORDS = [
   "يا فاجر",
   // الصيغ المجردة (من غير «يا»)
   "متناكة",
+  "ابن الكلب",
+  "يا ابن الكلب",
   "شرموطة",
   "عاهرة",
   "لبوه",
@@ -6786,6 +6788,54 @@ function swearHit(text) {
   return null;
 }
 
+/* قبل الطرد: موديل ذكي يحدد إذا كانت الرسالة شتيمة موجّهة لشخص ولا لأ.
+   لو الموديل وقع أو مش متأكد: مفيش طرد (الأمان أهم). */
+function parseSwearVerdict(out) {
+  const t = swearNorm(String(out || "")).replace(/[`"'*_]/g, " ").trim();
+  if (!t) return null;
+  if (/مش شتيمه|ليست شتيمه|عادي|هزار|تعجب|مش موجه|مش موجهه|لا\b/.test(t)) return "ok";
+  if (/شتيمه|سبه|قلة ادب/.test(t)) return "insult";
+  if (/\bok\b/.test(t)) return "ok";
+  if (/\binsult\b/.test(t)) return "insult";
+  return null;
+}
+
+async function swearClassify(env, text) {
+  const prompt = [
+    "انت مصري وبتفهم العامية المصرية والشتيمة كويس.",
+    "هتلاقي تحت رسالة مكتوبة في جروب تيليجرام.",
+    "السؤال: هل الرسالة دي شتيمة موجّهة لشخص معيّن؟",
+    "شتيمة موجّهة = سبّ حد بذاته، أو إهانة لشخص موجود في الكلام.",
+    "مش شتيمة موجّهة: تعجّب، هزار بين أصحاب، ضحك، اقتباس، كلام عن الكلمة نفسها، أو كلام عام مش موجّه لحد.",
+    "أمثلة:",
+    "«احا» ← عادي",
+    "«احا يا عم انت بتقول ايه 😂😂» ← عادي",
+    "«احا انت بتعمل ايه يا حيوان» ← شتيمة",
+    "«يا ابن الكلب» ← شتيمة",
+    "«سلام عليكم» ← عادي",
+    "«انت يا شرموطة ايه الوساخة دي» ← شتيمة",
+    "«احنا بنتكلم عن الكلمة دي معناها ايه» ← عادي",
+    "لو فيها ضحك أو هزار واضح (😂، هههه، يا عم، يا جدع) فهي عادي غالبًا.",
+    "رد بكلمة واحدة بس، بالعربي: شتيمة — أو — عادي",
+    "متكتبش أي حاجة تانية.",
+    "",
+    "الرسالة:",
+    String(text || "").slice(0, 500),
+  ].join("\n");
+  const deadline = Date.now() + 9000;
+  for (const id of ["q", "c", "g"]) {
+    if (Date.now() >= deadline) break;
+    const prov = AI_PROVIDERS.find((x) => x.id === id);
+    if (!prov) continue;
+    try {
+      const out = await prov.fn(env, prompt, deadline);
+      const v = parseSwearVerdict(out);
+      if (v) return v;
+    } catch (_) {}
+  }
+  return "unknown";
+}
+
 async function swearGuard(env, msg) {
   const text = [msg.text, msg.caption].filter(Boolean).join(" \n ");
   if (!text) return false;
@@ -6796,6 +6846,12 @@ async function swearGuard(env, msg) {
   if (isOwner(env, from.id)) return false;
   // فحص الأدمنز بعد المطابقة بس، عشان مفيش نداء API في كل رسالة
   try { if (await isStaff(env, msg.chat.id, from.id)) return false; } catch (_) {}
+  const verdict = await swearClassify(env, text).catch(() => "unknown");
+  if (verdict !== "insult") {
+    run(env, `INSERT INTO debug_out (chat_id, text) VALUES (?, ?)`, msg.chat.id,
+      "swear:skip " + from.id + " " + verdict).catch(() => {});
+    return false;
+  }
   try {
     await api(env, "banChatMember", { chat_id: msg.chat.id, user_id: from.id });
     await api(env, "unbanChatMember", { chat_id: msg.chat.id, user_id: from.id, only_if_banned: true });
