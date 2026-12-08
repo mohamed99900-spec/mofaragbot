@@ -6728,6 +6728,17 @@ const SWEAR_KICK_WORDS = [
 // «يخول» ليها استخدام فصيح عادي: يخول له / يخول لك / يخول لنا / يخول لهم / يخول بـ
 const SWEAR_SKIP_AFTER = { "يخول": "(?!\\s*(?:له|لك|لنا|لهم|ب))" };
 
+// نفس الكلمات مكتوبة بحروف إنجليزي (فرانكو)
+const SWEAR_KICK_FRANKO = [
+  "sharmota", "sharmoota", "sharmota", "shrmota", "sharmota",
+  "3ars", "3rs", "a7a", "ahaa",
+  "khawal", "5awal", "khwl", "5wl",
+  "metnak", "metnaak", "mtnak", "metnaka", "mtnaka",
+  "labwa", "labwah", "lbwa",
+  "fager", "fagir", "faager",
+  "3ahra", "3ahira",
+];
+
 const swearNorm = (x) => String(x == null ? "" : x)
   .replace(/[\u064B-\u0652\u0670\u0640]/g, "")   // تشكيل ومد
   .replace(/[أإآٱ]/g, "ا")
@@ -6739,6 +6750,22 @@ const swearNorm = (x) => String(x == null ? "" : x)
   .toLowerCase();
 
 let SWEAR_RE = null;
+let SWEAR_FRANKO_RE = null;
+
+const frankoNorm = (x) => String(x == null ? "" : x)
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, " ")
+  .replace(/(.)\1+/g, "$1");
+
+function swearFrankoRegex() {
+  if (SWEAR_FRANKO_RE) return SWEAR_FRANKO_RE;
+  SWEAR_FRANKO_RE = SWEAR_KICK_FRANKO.map((w) => {
+    const n = frankoNorm(w).replace(/ /g, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("(?<![a-z0-9])" + n + "(?![a-z0-9])");
+  });
+  return SWEAR_FRANKO_RE;
+}
+
 function swearRegex() {
   if (SWEAR_RE) return SWEAR_RE;
   SWEAR_RE = SWEAR_KICK_WORDS.map((w) => {
@@ -6753,8 +6780,9 @@ function swearRegex() {
 
 function swearHit(text) {
   const t = swearNorm(text);
-  if (!t) return null;
-  for (const re of swearRegex()) if (re.test(t)) return re.source;
+  if (t) for (const re of swearRegex()) if (re.test(t)) return re.source;
+  const f = frankoNorm(text);
+  if (f) for (const re of swearFrankoRegex()) if (re.test(f)) return re.source;
   return null;
 }
 
