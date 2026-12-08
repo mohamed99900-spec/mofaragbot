@@ -296,21 +296,21 @@ function humanDuration(sec) {
 const HELP_MOD = [
   `📋 <b>كل الأوامر بالعربي</b>`,
   `───────────────`,
-  `<i>اكتب الكلمة لوحدها من غير سلاش — والسلاش شغال برضه.</i>`,
+  `<i>اكتب الكلمة لوحدها من غير سلاش، والسلاش شغال برضه. وأي أمر فيه شرطة سفلية اكتبه بمسافة زي «فك حظر».</i>`,
   `⚖️ <b>العقوبات</b> — بالرد على العضو`,
-  `<code>/حظر</code> حظر · <code>/فك_الحظر</code> فك الحظر · <code>/طرد</code> طرد`,
-  `<code>/كتم 10m</code> كتم · <code>/فك_الكتم</code> فك الكتم`,
-  `<code>/تحذير</code> إنذار (بيخصم 20 نقطة، وبيتأكد منك قبل التنفيذ) · <code>/انذارات</code> العدد · <code>/مسح_انذار</code> مسح · <code>/تصفير_الانذارات</code> تصفير`,
+  `<code>/حظر</code> حظر · <code>/فك الحظر</code> فك الحظر · <code>/طرد</code> طرد`,
+  `<code>/كتم 10m</code> كتم · <code>/فك الكتم</code> فك الكتم`,
+  `<code>/تحذير</code> إنذار (بيخصم 20 نقطة، وبيتأكد منك قبل التنفيذ) · <code>/انذارات</code> العدد · <code>/مسح انذار</code> مسح · <code>/تصفير الانذارات</code> تصفير`,
   ``,
   `🛠 <b>الإدارة</b>`,
   `<code>/ترقية</code> ترقية مشرف · <code>/تنزيل</code> تنزيل`,
-  `<code>/تثبيت</code> (بالرد) · <code>/فك_التثبيت</code> · <code>/مسح</code> مسح رسالة · <code>/تنظيف 20</code> مسح بالجملة`,
-  `<code>/قوانين</code> · <code>/وضع_القوانين</code> · <code>/المشرفين</code> · <code>/معلومات</code> · <code>/ايدي</code>`,
+  `<code>/تثبيت</code> (بالرد) · <code>/فك التثبيت</code> · <code>/مسح</code> مسح رسالة · <code>/تنظيف 20</code> مسح بالجملة`,
+  `<code>/قوانين</code> · <code>/وضع القوانين</code> · <code>/المشرفين</code> · <code>/معلومات</code> · <code>/ايدي</code>`,
   ``,
   `🛡 <b>حماية وأقفال</b>`,
   `<code>/اقفال</code> لوحة الأقفال · <code>/كلمات add كلمة</code> الكلمات الممنوعة`,
-  `<code>/اقصى_حروف 200</code> · <code>/اقصى_ايموجي 5</code> · <code>/رتبة مشرف</code> · <code>/الرتب</code> · <code>/رتبتي</code> رتبتك من تيليجرام`,
-  `<code>/تحقق</code> · <code>/مضاد_التخريب</code> · <code>/حد_الانذارات</code> · <code>/اجراء_الانذار</code>`,
+  `<code>/اقصى حروف 200</code> · <code>/اقصى ايموجي 5</code> · <code>/رتبة مشرف</code> · <code>/الرتب</code> · <code>/رتبتي</code> رتبتك من تيليجرام`,
+  `<code>/تحقق</code> · <code>/مضاد التخريب</code> · <code>/حد الانذارات</code> · <code>/اجراء الانذار</code>`,
   `<code>/قفل</code> قفل الجروب · <code>/فتح</code> فتحه — أو اكتب: «قفل الجروب»، «قفل الشات 30 دقيقة»`,
   ``,
   `💰 <b>نقاط وترتيب</b>`,
@@ -324,25 +324,25 @@ const HELP_MOD = [
   `<code>/لخص</code> · <code>/ترجم</code> · <code>/دقق</code> · <code>/صياغة</code> · <code>/كود</code> · <code>/صلح</code> · <code>/سيرة</code>`,
   `<code>/قصة</code> · <code>/شعر</code> · <code>/بوست</code> · <code>/جدول</code> · <code>/اختبار</code> · <code>/مقابلة</code> · <code>/حلم</code>`,
   `<code>/قارن</code> · <code>/اقترح</code> · <code>/مشاعر</code> · <code>/ايميل</code> · <code>/فكرة</code> · <code>/برومبت</code> · <code>/وصفة</code> · <code>/اتعلم</code>`,
-  `<code>/بحث</code> · <code>/فاتني</code> · <code>/تصدير</code> · <code>/إعدادات_الذكاء</code>`,
+  `<code>/بحث</code> · <code>/فاتني</code> · <code>/تصدير</code> · <code>/إعدادات الذكاء</code>`,
   ``,
   `🎮 <b>ألعاب</b>`,
   `<code>/تريفيا</code> · <code>/اكس</code> · <code>/حجر</code> · <code>/نرد</code> · <code>/خمن</code> · <code>/انهاء</code>`,
-  `🧠 <code>/ذاكرة</code> · <code>/عجلة</code> · <code>/عد_الايموجي</code>`,
+  `🧠 <code>/ذاكرة</code> · <code>/عجلة</code> · <code>/عد الايموجي</code>`,
   `⚔️ <code>/تحدي</code> (رد على عضو، أو اكتب اسمه، أو سيبه مفتوح) · <code>/تحديات</code> · <code>/انسحاب</code>`,
   `🧠 <code>/بعثرة</code> · <code>/ايموجي</code> · <code>/اعلام</code> · <code>/عواصم</code> · <code>/حسبة</code> · <code>/سباق</code>`,
-  `🎰 <code>/ماكينة</code> · <code>/سلة</code> · <code>/سهام</code> · <code>/كورة</code> · <code>/عملة</code> · <code>/صراحة</code> · <code>/تفضل</code> · <code>/عمري_ما</code>`,
+  `🎰 <code>/ماكينة</code> · <code>/سلة</code> · <code>/سهام</code> · <code>/كورة</code> · <code>/عملة</code> · <code>/صراحة</code> · <code>/تفضل</code> · <code>/عمري ما</code>`,
   `📊 <code>/استفتاء سؤال | اختيار | اختيار</code>`,
   `🎁 <code>/حول 50</code> · <code>/هدية 50</code> (بالرد على عضو) · <code>/صندوق</code> · <code>/يانصيب</code> · <code>/لقب</code> · <code>/سلسلة</code>`,
-  `📝 <code>/ملاحظات</code> · <code>/اقتباس</code> · <code>/ميلادي 12-25</code> · <code>/تحدي_اليوم</code> · <code>/كارت</code>`,
-  `♟ <code>/تحدي شطرنج</code> · <code>/تحدي اربعة</code> · <code>/تحدي سفن</code> · <code>/خمن_كلمة</code>`,
+  `📝 <code>/ملاحظات</code> · <code>/اقتباس</code> · <code>/ميلادي 12-25</code> · <code>/تحدي اليوم</code> · <code>/كارت</code>`,
+  `♟ <code>/تحدي شطرنج</code> · <code>/تحدي اربعة</code> · <code>/تحدي سفن</code> · <code>/خمن كلمة</code>`,
   `🏆 <code>/بطولة اكس 8</code> · <code>/مزاد 30 جايزة</code> · <code>/انجازات</code> · <code>/سوق</code> · <code>/بيع 100 وصف</code>`,
-  `🔗 <code>/سلسلة_كلمات</code> · <code>/قصة_جروب</code> · <code>/كلمة_حلوة</code> · <code>/هزار</code> (بالرد وبموافقته) · <code>/لوحة</code>`,
+  `🔗 <code>/سلسلة كلمات</code> · <code>/قصة جروب</code> · <code>/كلمة حلوة</code> · <code>/هزار</code> (بالرد وبموافقته) · <code>/لوحة</code>`,
   `🏦 <code>/خزنة</code> · <code>/تبرع 50</code> · <code>/رهان 50 1</code> (بالرد على تحدي) · <code>/سجلي</code> · <code>/اسئلة</code>`,
   `🧠 <code>/مناظرة</code> · <code>/حكم</code> · <code>/فزورة_جديدة</code> · <code>/اكتب_قوانين</code>`,
   ``,
   `📖 <b>قرآن وأذكار</b>`,
-  `<code>/قران الكهف</code> · <code>/ايه 2:255</code> · <code>/بحث_قران صبر</code> · <code>/اذكار الصباح</code> · <code>/سبحة</code>`,
+  `<code>/قران الكهف</code> · <code>/ايه 2:255</code> · <code>/بحث قران صبر</code> · <code>/اذكار الصباح</code> · <code>/سبحة</code>`,
   ``,
   `📎 <b>مكتبة الجروب</b>`,
   `<code>/ملف كلمة</code> · <code>/ملفات</code>`,
@@ -361,7 +361,7 @@ const HELP_MOD = [
 const HELP_USER = [
   `📋 <b>الأوامر المتاحة لك</b>`,
   `───────────────`,
-  `<i>اكتب الكلمة لوحدها من غير سلاش — والسلاش شغال برضه.</i>`,
+  `<i>اكتب الكلمة لوحدها من غير سلاش، والسلاش شغال برضه. وأي أمر فيه شرطة سفلية اكتبه بمسافة زي «فك حظر».</i>`,
   `🤖 <b>الذكاء</b>`,
   `اكتب سؤالك على طول، أو <code>/ذكاء سؤالك</code>`,
   `<code>/تخيل وصف</code> صورة · <code>/نص</code> نص من صورة · <code>/حل</code> مسألة · <code>/اشرح</code> صورة`,
@@ -371,16 +371,16 @@ const HELP_USER = [
   ``,
   `🎮 <b>ألعاب</b>`,
   `<code>/تريفيا</code> · <code>/اكس</code> · <code>/حجر</code> · <code>/نرد</code> · <code>/خمن</code> · <code>/انهاء</code>`,
-  `🧠 <code>/ذاكرة</code> · <code>/عجلة</code> · <code>/عد_الايموجي</code>`,
+  `🧠 <code>/ذاكرة</code> · <code>/عجلة</code> · <code>/عد الايموجي</code>`,
   `⚔️ <code>/تحدي</code> (رد على عضو، أو اكتب اسمه، أو سيبه مفتوح) · <code>/تحديات</code> · <code>/انسحاب</code>`,
   `🧠 <code>/بعثرة</code> · <code>/ايموجي</code> · <code>/اعلام</code> · <code>/عواصم</code> · <code>/حسبة</code> · <code>/سباق</code>`,
-  `🎰 <code>/ماكينة</code> · <code>/سلة</code> · <code>/سهام</code> · <code>/كورة</code> · <code>/عملة</code> · <code>/صراحة</code> · <code>/تفضل</code> · <code>/عمري_ما</code>`,
+  `🎰 <code>/ماكينة</code> · <code>/سلة</code> · <code>/سهام</code> · <code>/كورة</code> · <code>/عملة</code> · <code>/صراحة</code> · <code>/تفضل</code> · <code>/عمري ما</code>`,
   `📊 <code>/استفتاء سؤال | اختيار | اختيار</code>`,
   `🎁 <code>/حول 50</code> · <code>/هدية 50</code> (بالرد على عضو) · <code>/صندوق</code> · <code>/يانصيب</code> · <code>/لقب</code> · <code>/سلسلة</code>`,
-  `📝 <code>/ملاحظات</code> · <code>/اقتباس</code> · <code>/ميلادي 12-25</code> · <code>/تحدي_اليوم</code> · <code>/كارت</code>`,
-  `♟ <code>/تحدي شطرنج</code> · <code>/تحدي اربعة</code> · <code>/تحدي سفن</code> · <code>/خمن_كلمة</code>`,
+  `📝 <code>/ملاحظات</code> · <code>/اقتباس</code> · <code>/ميلادي 12-25</code> · <code>/تحدي اليوم</code> · <code>/كارت</code>`,
+  `♟ <code>/تحدي شطرنج</code> · <code>/تحدي اربعة</code> · <code>/تحدي سفن</code> · <code>/خمن كلمة</code>`,
   `🏆 <code>/بطولة اكس 8</code> · <code>/مزاد 30 جايزة</code> · <code>/انجازات</code> · <code>/سوق</code> · <code>/بيع 100 وصف</code>`,
-  `🔗 <code>/سلسلة_كلمات</code> · <code>/قصة_جروب</code> · <code>/كلمة_حلوة</code> · <code>/هزار</code> (بالرد وبموافقته) · <code>/لوحة</code>`,
+  `🔗 <code>/سلسلة كلمات</code> · <code>/قصة جروب</code> · <code>/كلمة حلوة</code> · <code>/هزار</code> (بالرد وبموافقته) · <code>/لوحة</code>`,
   `🏦 <code>/خزنة</code> · <code>/تبرع 50</code> · <code>/رهان 50 1</code> (بالرد على تحدي) · <code>/سجلي</code> · <code>/اسئلة</code>`,
   `🧠 <code>/مناظرة</code> · <code>/حكم</code> · <code>/فزورة_جديدة</code> · <code>/اكتب_قوانين</code>`,
   ``,
@@ -390,10 +390,10 @@ const HELP_USER = [
   `💼 <code>/شغل</code> · <code>/حظ 50</code> · <code>/كنز</code> — ألعاب فلوس`,
   ``,
   `📖 <b>قرآن وأذكار</b>`,
-  `<code>/قران الكهف</code> · <code>/ايه 2:255</code> · <code>/بحث_قران صبر</code> · <code>/اذكار</code> · <code>/سبحة</code>`,
+  `<code>/قران الكهف</code> · <code>/ايه 2:255</code> · <code>/بحث قران صبر</code> · <code>/اذكار</code> · <code>/سبحة</code>`,
   ``,
   `🕌 <b>الصلاة والطقس</b>`,
-  `<code>/مواقيت</code> · <code>/مدينتي الإسكندرية</code> · <code>/تنبيه_الصلاة</code> · <code>/طقس</code>`,
+  `<code>/مواقيت</code> · <code>/مدينتي الإسكندرية</code> · <code>/تنبيه الصلاة</code> · <code>/طقس</code>`,
   `⏰ <code>/فكرني 30m اتصل بأمي</code> · <code>/تذكيراتي</code>`,
   `🍅 <code>/مذاكرة 25</code> مؤقت بومودورو · <code>/مذاكرة ايقاف</code>`,
   ``,
@@ -737,7 +737,7 @@ async function cmdPurge(env, msg, args) {
 
 async function cmdRules(env, msg) {
   const grp = await getGroup(env, msg.chat.id);
-  if (!grp.rules) return send(env, msg.chat.id, "مفيش قوانين مكتوبة. الأدمن يكتب: <code>/وضع_القوانين النص</code>");
+  if (!grp.rules) return send(env, msg.chat.id, "مفيش قوانين مكتوبة. الأدمن يكتب: <code>/وضع القوانين النص</code>");
   return send(env, msg.chat.id, `<b>قوانين الجروب</b>\n${LINE}\n${esc(grp.rules)}`);
 }
 
@@ -856,7 +856,7 @@ async function cmdWelcome(env, msg, args) {
   const text = (args || "").trim();
   if (!text) {
     const grp = await getGroup(env, msg.chat.id);
-    return send(env, msg.chat.id, `الترحيب: <b>${onOff(grp.welcome_on)}</b>\n\nالرسالة الحالية:\n${esc(grp.welcome || "الافتراضية")}\n\nللتغيير: <code>/وضع_الترحيب النص</code>\nمتاح {name} و {group}`);
+    return send(env, msg.chat.id, `الترحيب: <b>${onOff(grp.welcome_on)}</b>\n\nالرسالة الحالية:\n${esc(grp.welcome || "الافتراضية")}\n\nللتغيير: <code>/وضع الترحيب النص</code>\nمتاح {name} و {group}`);
   }
   return cmdToggle(env, msg, text, "welcome_on", "الترحيب");
 }
@@ -895,7 +895,7 @@ async function cmdTrigger(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
   const parts = (args || "").split("|").map((s) => s.trim());
   if (parts.length < 2 || !parts[0] || !parts[1]) {
-    return send(env, msg.chat.id, "الشكل: <code>/رد_تلقائي سعر، بكام، الثمن | الرد</code>\nتقدر تحط كذا كلمة بفاصلة، وزرار لينك بالشكل <code>[الأسعار](https://...)</code> جوه الرد.");
+    return send(env, msg.chat.id, "الشكل: <code>/رد تلقائي سعر، بكام، الثمن | الرد</code>\nتقدر تحط كذا كلمة بفاصلة، وزرار لينك بالشكل <code>[الأسعار](https://...)</code> جوه الرد.");
   }
   const kws = [...new Set(parts[0].split(/[,،]/).map((x) => x.trim().toLowerCase().slice(0, 60)).filter(Boolean))].slice(0, 10);
   const reply = parts.slice(1).join(" | ").slice(0, 900);
@@ -908,7 +908,7 @@ async function cmdTrigger(env, msg, args) {
 async function cmdTriggers(env, msg) {
   const r = env.DB ? await env.DB.prepare(`SELECT keyword FROM triggers WHERE chat_id = ? LIMIT 40`).bind(msg.chat.id).all() : null;
   const rows = (r && r.results) || [];
-  if (!rows.length) return send(env, msg.chat.id, "مفيش أوامر مخصصة. ضيف بـ <code>/رد_تلقائي كلمة | رد</code>");
+  if (!rows.length) return send(env, msg.chat.id, "مفيش أوامر مخصصة. ضيف بـ <code>/رد تلقائي كلمة | رد</code>");
   return send(env, msg.chat.id, `<b>الأوامر المخصصة</b>\n${LINE}\n` + rows.map((x) => `• ${esc(x.keyword)}`).join("\n"));
 }
 
@@ -957,7 +957,7 @@ async function cmdTrigPartial(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
   await xInit(env);
   const on = /^(شغل|تشغيل|on|1)/i.test((args || "").trim()), off = /^(ايقاف|إيقاف|اقفل|off|0)/i.test((args || "").trim());
-  if (!on && !off) { const c = await kvGet(env, `trp:${msg.chat.id}`); return xrReply(env, msg, `الرد على جزء من الجملة: <b>${c && c.n === 1 ? "شغال" : "متوقف"}</b>\nللتغيير: <code>/رد_جزئي تشغيل</code> أو <code>/رد_جزئي ايقاف</code>`); }
+  if (!on && !off) { const c = await kvGet(env, `trp:${msg.chat.id}`); return xrReply(env, msg, `الرد على جزء من الجملة: <b>${c && c.n === 1 ? "شغال" : "متوقف"}</b>\nللتغيير: <code>/رد جزئي تشغيل</code> أو <code>/رد جزئي ايقاف</code>`); }
   await kvSet(env, `trp:${msg.chat.id}`, "", on ? 1 : 0);
   return xrReply(env, msg, on ? `✅ الردود هتشتغل لو الكلمة جوه الجملة (الكلمات من ٣ حروف فوق).` : `✅ الردود رجعت لمطابقة الجملة كلها.`);
 }
@@ -969,7 +969,7 @@ async function priceOf(env, chatId, s) {
 async function cmdPrice(env, msg, args) {
   const g = await guard(env, msg, "restrict"); if (!g.ok) return send(env, msg.chat.id, g.why);
   const m = /^(\S+)\s+(\d{1,6})$/.exec(A2E((args || "").trim())), id = m && ({ warns: "warns", انذارات: "warns", إنذارات: "warns", vip: "vip", مميز: "vip" })[m[1]];
-  if (!m || !id) return xrReply(env, msg, `مثال: <code>/سعر_المتجر مميز 1000</code> أو <code>/سعر_المتجر انذارات 200</code>`);
+  if (!m || !id) return xrReply(env, msg, `مثال: <code>/سعر المتجر مميز 1000</code> أو <code>/سعر المتجر انذارات 200</code>`);
   const n = Number(m[2]); if (n < 10 || n > 100000) return xrReply(env, msg, `السعر من 10 لـ 100000.`);
   await xInit(env); await kvSet(env, `price:${msg.chat.id}:${id}`, "", n);
   await xrLog(env, msg.chat.id, "price", msg.from.id, 0, n, id);
@@ -3337,7 +3337,7 @@ async function cmdBotCall(env, msg, rest) {
   const CALL_OK = new Set([...GAME_MENU.map((g) => g[0]), "العاب", "ألعاب", "الالعاب", "فلوسي", "فلوسى", "بنك", "البنك",
     "حسابي", "حساب", "هديتي", "هديه", "هدية", "استثمار", "استثمر", "سرقه", "سرقة", "شغل", "اشتغل", "حظ", "حظي", "كنز",
     "اوامر", "الأوامر", "الاوامر", "مساعدة", "help", "قفل", "فتح", "قفل الجروب", "فتح الجروب"]);
-  const pc = plainCommand(rest);
+  const pc = plainCommand(spaceFormFix(rest) || rest);
   if (pc && COMMANDS[pc.name] && CALL_OK.has(pc.name)) {
     const synth = Object.assign({}, msg, { text: "/" + pc.name + (pc.args ? " " + pc.args : "") });
     return COMMANDS[pc.name](env, synth, pc.args || "");
@@ -4578,7 +4578,7 @@ async function cbSeason(env, cb, chatId, msgId, tgId, parts) {
 async function cmdNote(env, msg, args) {
   await xInit(env); if (xrGroupOnly(env, msg)) return;
   const a = String(args || "").trim();
-  if (!a) return xrReply(env, msg, `📝 <b>ملاحظات الجروب</b>\n<code>/ملاحظة اسم</code> تعرضها\n<code>/ملاحظة اسم النص</code> تحفظها (للأدمنز)\n<code>/ملاحظات</code> القايمة\n<code>/مسح_ملاحظة اسم</code>`);
+  if (!a) return xrReply(env, msg, `📝 <b>ملاحظات الجروب</b>\n<code>/ملاحظة اسم</code> تعرضها\n<code>/ملاحظة اسم النص</code> تحفظها (للأدمنز)\n<code>/ملاحظات</code> القايمة\n<code>/مسح ملاحظة اسم</code>`);
   const [name, ...rest] = a.split(/\s+/); const key = ansKey(name);
   if (!rest.length) {
     const r = await q1(env, `SELECT body FROM notes WHERE chat_id = ? AND name = ?`, msg.chat.id, key);
@@ -4624,7 +4624,7 @@ async function cmdAnnounce(env, msg, args, repeat) {
   await xInit(env); if (xrGroupOnly(env, msg)) return;
   if (!(await isStaff(env, msg.chat.id, msg.from.id))) return xrReply(env, msg, `الأمر ده للأدمنز بس.`);
   const parts = String(args || "").trim().split(/\s+/); const d = parseDelay(parts.shift() || ""); const text = parts.join(" ").trim();
-  if (!d || !text) return xrReply(env, msg, repeat ? `مثال: <code>/اعلان_متكرر 1d الجروب بيفتح الساعة ٩</code> (دقايق m · ساعات h · أيام d، أقل مدة 10 دقايق)` : `مثال: <code>/اعلان 2h فاضل ساعتين على المسابقة</code> (دقايق m · ساعات h · أيام d)`);
+  if (!d || !text) return xrReply(env, msg, repeat ? `مثال: <code>/اعلان متكرر 1d الجروب بيفتح الساعة ٩</code> (دقايق m · ساعات h · أيام d، أقل مدة 10 دقايق)` : `مثال: <code>/اعلان 2h فاضل ساعتين على المسابقة</code> (دقايق m · ساعات h · أيام d)`);
   if (repeat && d < 600000) return xrReply(env, msg, `أقل مدة للتكرار 10 دقايق.`);
   const cnt = await q1(env, `SELECT COUNT(*) AS n FROM sched WHERE chat_id = ?`, msg.chat.id);
   if (cnt && cnt.n >= 10) return xrReply(env, msg, `وصلت للحد (10 إعلانات مجدولة). امسح واحد بـ /الاعلانات.`);
@@ -4958,7 +4958,7 @@ async function cmdPrayerAlert(env, msg, args) {
   await kvSet(env, `slon:${msg.chat.id}`, on ? "1" : "0", 0);
   const city = await cityGet(env, msg.chat.id);
   return xrReply(env, msg, on
-    ? `🔔 تمام — هبعتلك تنبيه مع كل صلاة في <b>${esc(city.name)}</b>.\nللإيقاف: <code>/تنبيه_الصلاة ايقاف</code>`
+    ? `🔔 تمام — هبعتلك تنبيه مع كل صلاة في <b>${esc(city.name)}</b>.\nللإيقاف: <code>/تنبيه الصلاة ايقاف</code>`
     : `🔕 وقفت تنبيه الصلاة.`, [[{ text: "🕌 المواقيت", callback_data: "m:c:salat" }]]);
 }
 
@@ -5669,7 +5669,7 @@ async function cmdSell(env, msg, args) {
   const m = A2E(String(args || "")).trim().match(/^(\d+)\s+([\s\S]+)$/);
   if (!m || +m[1] < 10 || +m[1] > 100000) return xrReply(env, msg, `مثال: <code>/بيع 100 ملخص مادة الفيزياء</code> (السعر بالنقاط، أقل سعر 10). المشتري بيدفع نقاط وانت بتسلّمه الحاجة بنفسك.`);
   const cnt = await q1(env, `SELECT COUNT(*) AS n FROM market WHERE chat_id = ? AND seller = ? AND status = 'open'`, msg.chat.id, msg.from.id);
-  if (cnt && cnt.n >= 3) return xrReply(env, msg, `عندك 3 عروض مفتوحة. الغي واحد الأول بـ /الغاء_بيع.`);
+  if (cnt && cnt.n >= 3) return xrReply(env, msg, `عندك 3 عروض مفتوحة. الغي واحد الأول بـ /الغاء بيع.`);
   const id = xrId(), text = m[2].trim().slice(0, 200), price = +m[1];
   const r = await send(env, msg.chat.id, `🛒 <b>عرض للبيع</b>\n${LINE}\n${esc(text)}\nالسعر: <b>${price}</b> نقطة\nالبايع: <b>${esc(msg.from.first_name)}</b>`, [[{ text: `🛍 اشتري بـ ${price}`, callback_data: `p:xp:mk:${id}` }]]).catch(() => null);
   await run(env, `INSERT INTO market (id, chat_id, seller, sname, text, price, status, msg_id, created_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`, id, msg.chat.id, msg.from.id, msg.from.first_name || "", text, price, r && r.message_id || null, Date.now());
@@ -5752,17 +5752,17 @@ async function cmdStory(env, msg, args) {
   const key = `story:${msg.chat.id}`, a = String(args || "").trim();
   const st = await kvJ(env, key, { s: [] });
   if (!a) {
-    return xrReply(env, msg, st.s.length ? `📖 <b>قصة الجروب</b>\n${LINE}\n${st.s.map((x) => esc(x.t)).join(" ")}\n${LINE}\n<i>${st.s.length} جملة · ضيف جملة بـ /قصة_جروب جملتك</i>` : `📖 القصة لسه فاضية. ابدأها: <code>/قصة_جروب كان يا ما كان...</code>`);
+    return xrReply(env, msg, st.s.length ? `📖 <b>قصة الجروب</b>\n${LINE}\n${st.s.map((x) => esc(x.t)).join(" ")}\n${LINE}\n<i>${st.s.length} جملة · ضيف جملة بـ /قصة جروب جملتك</i>` : `📖 القصة لسه فاضية. ابدأها: <code>/قصة جروب كان يا ما كان...</code>`);
   }
   if (a === "جديدة" || a === "مسح") {
     if (!(await isStaff(env, msg.chat.id, msg.from.id))) return xrReply(env, msg, `للأدمنز بس.`);
     await kvSet(env, key, JSON.stringify({ s: [] }), 0); return xrReply(env, msg, `📖 بدأنا قصة جديدة.`);
   }
   if (st.s.length && st.s[st.s.length - 1].u === msg.from.id) return xrReply(env, msg, `استنى حد تاني يكمّل 🙂`);
-  if (st.s.length >= 25) return xrReply(env, msg, `القصة خلصت (٢٥ جملة). الأدمن يبدأ جديدة بـ <code>/قصة_جروب جديدة</code>.`);
+  if (st.s.length >= 25) return xrReply(env, msg, `القصة خلصت (٢٥ جملة). الأدمن يبدأ جديدة بـ <code>/قصة جروب جديدة</code>.`);
   st.s.push({ u: msg.from.id, t: a.slice(0, 200) });
   await kvSet(env, key, JSON.stringify(st), st.s.length);
-  return xrReply(env, msg, `📖 اتضافت جملتك (${st.s.length}). اكتب <code>/قصة_جروب</code> من غير حاجة تشوف القصة كاملة.`);
+  return xrReply(env, msg, `📖 اتضافت جملتك (${st.s.length}). اكتب <code>/قصة جروب</code> من غير حاجة تشوف القصة كاملة.`);
 }
 
 /* ---- كلمة حلوة / رد مضحك بموافقة ---- */
@@ -6050,7 +6050,7 @@ async function cbPlay(env, cb, chatId, msgId, tgId, data) {
     if (parts[1] === "new") {
       await gameEnd(env, chatId);
       await answerCb(env, cb.id);
-      return edit(env, chatId, msgId, `اكتب «عد_الايموجي» تبدأ من جديد.`, [[{ text: "◀ رجوع", callback_data: "s:home" }]]);
+      return edit(env, chatId, msgId, `اكتب «عد الايموجي» تبدأ من جديد.`, [[{ text: "◀ رجوع", callback_data: "s:home" }]]);
     }
     return cbCount(env, cb, chatId, msgId, tgId, parts);
   }
@@ -6196,7 +6196,7 @@ async function cmdAyah(env, msg, args) {
 
 async function cmdQSearch(env, msg, args) {
   const q = arNorm(args || "");
-  if (q.length < 3) return send(env, msg.chat.id, `اكتب كلمة من 3 حروف على الأقل.\nمثال: <code>/بحث_قران صبر</code>`);
+  if (q.length < 3) return send(env, msg.chat.id, `اكتب كلمة من 3 حروف على الأقل.\nمثال: <code>/بحث قران صبر</code>`);
   const r = await env.DB.prepare(
     `SELECT a.sura, a.ayah, a.text, s.name FROM ayat a JOIN surahs s ON s.n = a.sura
      WHERE a.norm LIKE ? ORDER BY a.sura, a.ayah LIMIT 6`).bind("%" + q + "%").all();
@@ -6550,18 +6550,34 @@ COMMANDS["مذاكرة"] = cmdStudy; COMMANDS["بومودورو"] = cmdStudy; CO
 function parseCommand(text) {
   const m = String(text || "").match(/^\/([^\s@]+)(?:@([^\s]+))?(?:\s+([\s\S]*))?$/);
   if (!m) return null;
-  let name = m[1].toLowerCase();
-  if (AR_ALIASES[name]) name = AR_ALIASES[name];
+  const raw = m[1].toLowerCase();
+  let name = raw;
+  let args = (m[3] || "").trim();
+  const live = (n) => !!(COMMANDS[n] || n === "start" || n === "menu" || n === "help");
+  // «/فك حظر» = «/فك_حظر»: نضم أول كلمة (أو كلمتين أو تلات) من الوسيط على اسم الأمر
+  if (args) {
+    const w = args.split(/\s+/);
+    for (let n = Math.min(3, w.length); n >= 1; n--) {
+      const joined = raw + "_" + w.slice(0, n).join("_");
+      let found = null;
+      for (const c of [joined, normAr(joined), normAr(joined).replace(/^ال/, "")]) {
+        const hit = AR_ALIASES[c] || (live(c) ? c : null);
+        if (hit && live(hit)) { found = hit; break; }
+      }
+      if (found) { name = found; args = w.slice(n).join(" ").trim(); break; }
+    }
+  }
+  if (name === raw && AR_ALIASES[name]) name = AR_ALIASES[name];
   // نفس الأمر بأي شكل للهمزة/التاء المربوطة/الياء، وبـ«ال» التعريف، وبمسافة بدل الشرطة: /قرآن = /قران = /الطقس = /طقس
-  if (!COMMANDS[name] && name !== "start" && name !== "menu" && name !== "help") {
+  if (!live(name)) {
     const base = normAr(name);
     const cands = [base, base.replace(/^ال/, ""), base.replace(/\s+/g, "_"), base.replace(/^ال/, "").replace(/\s+/g, "_")];
     for (const c of cands) {
-      const hit = AR_ALIASES[c] || (COMMANDS[c] ? c : null);
-      if (hit && (COMMANDS[hit] || hit === "start" || hit === "menu" || hit === "help")) { name = hit; break; }
+      const hit = AR_ALIASES[c] || (live(c) ? c : null);
+      if (hit && live(hit)) { name = hit; break; }
     }
   }
-  return { name, args: (m[3] || "").trim() };
+  return { name, args };
 }
 
 function privateMenu(env, tgId) {
@@ -6629,6 +6645,39 @@ function plainCommand(text) {
   return { name: hit, args: rest };
 }
 
+/* أي أمر فيه «_» بيتقبل بمسافة بدالها: «فك حظر» = «فك_حظر»، والشرطة شغالة زي ما هي */
+let SPACE_CMD = null;
+function spaceCmdIndex() {
+  if (SPACE_CMD) return SPACE_CMD;
+  const m = new Map();
+  const add = (key, val) => {
+    if (String(key).indexOf("_") < 0) return;
+    const sp = String(key).split("_").map((w) => normAr(w).replace(/^ال/, "")).filter(Boolean).join(" ");
+    if (sp && sp.indexOf(" ") > 0 && !m.has(sp)) m.set(sp, val);
+  };
+  const cmdLive = (n) => !!(COMMANDS[n] || AR_ALIASES[n] || n === "start" || n === "menu" || n === "help");
+  for (const k of Object.keys(COMMANDS)) add(k, k);
+  // الأسماء البديلة بتتحل بعد كده في plainIndex، فبنحتفظ بالاسم نفسه مش باللي بيشاور عليه
+  for (const k of Object.keys(AR_ALIASES)) if (cmdLive(AR_ALIASES[k])) add(k, k);
+  SPACE_CMD = m;
+  return m;
+}
+
+// لو أول كلمتين/تلات من الرسالة = اسم أمر فيه «_» مكتوب بمسافة، نرجّع الرسالة بالشرطة عشان باقي التحليل يشتغل زي ما هو
+function spaceFormFix(text) {
+  const raw = String(text || "").trim().replace(/[؟?!.,،؛:]+$/g, "").trim();
+  if (!raw || raw.startsWith("/")) return null;
+  const words = raw.split(/\s+/);
+  if (words.length < 2) return null;
+  const idx = spaceCmdIndex();
+  for (let n = Math.min(4, words.length); n >= 2; n--) {
+    const head = words.slice(0, n).map((w) => normAr(w).replace(/^ال/, "")).join(" ");
+    const hit = idx.get(head);
+    if (hit) return [hit].concat(words.slice(n)).join(" ");
+  }
+  return null;
+}
+
 // مقارنة اسم أمر: بتتجاهل الهمزات/التاء/الياء وشيل «ال» التعريف من أي ناحية
 function sameName(a, b) {
   const forms = (x) => {
@@ -6659,8 +6708,9 @@ async function handlePrivate(env, msg) {
   if (docOf(msg) && await handleDoc(env, msg)) return;
   // سؤال شغال في الخاص؟ أي رسالة تتحسب إجابة قبل أي أمر
   if (await wgInput(env, msg).catch(() => false)) return;
-  const pc = plainCommand(text);
-  const cmd = parseCommand(pc ? "/" + pc.name + (pc.args ? " " + pc.args : "") : text);
+  const fixedText = spaceFormFix(text) || text;
+  const pc = plainCommand(fixedText);
+  const cmd = parseCommand(pc ? "/" + pc.name + (pc.args ? " " + pc.args : "") : fixedText);
 
   if (cmd) {
     if (cmd.name === "start" || cmd.name === "menu") {
@@ -6991,7 +7041,9 @@ async function handleGroup(env, msg) {
   const chatId = msg.chat.id;
   if (await cannedReply(env, msg).catch(() => false)) return;
   const ADDRESSED = botAddressed(env, msg);
-  const bareText = msg.text ? stripBotMention(env, msg.text) : "";
+  const bareRaw = msg.text ? stripBotMention(env, msg.text) : "";
+  // «فك حظر» = «فك_حظر»: أي أمر فيه شرطة سفلية بيتقبل بمسافة
+  const bareText = bareRaw ? (spaceFormFix(bareRaw) || bareRaw) : "";
   const pc0 = bareText ? (plainCommand(bareText) || plainCommandLoose(bareText)) : null;
   // الرسالة كلها = اسم الأمر لوحده، أو اسم الأمر + وسيط واضح → تتنفذ من غير منشن
   const wholeCommand = !!pc0 && (bareText.split(/\s+/).filter(Boolean).length === 1 || strictPlainArg(bareText));
@@ -8639,7 +8691,7 @@ async function cmdEmoji(env, msg, args) {
   if (xrGroupOnly(env, msg)) return; await xInit(env);
   if (!(await getRank(env, msg.chat.id, msg.from.id)) && !(await isStaff(env, msg.chat.id, msg.from.id))) return xrReply(env, msg, `الإيموجي بجانب الاسم لأصحاب رتبة المميز وأعلى. اشتريها من /متجر.`);
   const e = [...String(args || "").trim()].slice(0, 4).join("");
-  if (!e || /[A-Za-z0-9\u0600-\u06FF<>&]/.test(e)) return xrReply(env, msg, `مثال: <code>/ايموجي_اسمي 🔥</code> (إيموجي واحد بس).`);
+  if (!e || /[A-Za-z0-9\u0600-\u06FF<>&]/.test(e)) return xrReply(env, msg, `مثال: <code>/ايموجي اسمي 🔥</code> (إيموجي واحد بس).`);
   await kvSet(env, `emo:${msg.chat.id}:${msg.from.id}`, e, 1);
   return xrReply(env, msg, `✅ الإيموجي ${e} هيظهر جنب اسمك في محفظتك وردود البوت.`);
 }
