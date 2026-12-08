@@ -9893,3 +9893,68 @@ export default {
     ctx.waitUntil(runCron(env).catch(() => {}));
   },
 };
+
+/* ==================== سجل محادثات البوت (مجهول) ==================== */
+var __IN = { on: false, chat: 0, title: "", uid: 0, text: "", done: false };
+var __PEND = [];
+async function __bhash(uid) {
+  try {
+    const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("bot|" + uid));
+    return Array.from(new Uint8Array(b)).slice(0, 6).map(function (x) { return x.toString(16).padStart(2, "0"); }).join("");
+  } catch (e) { return ""; }
+}
+function __bday() { return new Date().toISOString().slice(0, 10); }
+async function __blog(env, o) {
+  if (!env || !env.LOGDB) return;
+  try {
+    const dev = await __bhash(o.uid);
+    const st = [env.LOGDB.prepare("INSERT INTO turns (app,ts,device,subject,lesson,question,answer,model,cached,path) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .bind("bot", Date.now(), dev, String(o.chat || "").slice(0, 160), "", String(o.q || "").slice(0, 2000), String(o.a || "").slice(0, 6000), "", 0, String(o.chatId || "").slice(0, 40))];
+    if (dev) st.push(env.LOGDB.prepare("INSERT OR IGNORE INTO devices (app,device,day,first_seen,last_seen) VALUES (?,?,?,?,?)").bind("bot", dev, __bday(), Date.now(), Date.now()));
+    await env.LOGDB.batch(st);
+  } catch (e) {}
+}
+var __S0 = send;
+send = function (env, chatId, text, keyboard, extra) {
+  try {
+    if (__IN.on && !__IN.done && Number(__IN.chat) === Number(chatId)) {
+      __IN.done = true;
+      const plain = String(text == null ? "" : text).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+      __PEND.push(__blog(env, { q: __IN.text, a: plain, chat: __IN.title, uid: __IN.uid, chatId: __IN.chat }));
+    }
+  } catch (e) {}
+  return __S0(env, chatId, text, keyboard, extra);
+};
+var __HU0 = handleUpdate;
+handleUpdate = async function (env, update) {
+  try {
+    const msg = update && update.message;
+    const cb = update && update.callback_query;
+    const from = (msg && msg.from) || (cb && cb.from) || null;
+    const chat = (msg && msg.chat) || (cb && cb.message && cb.message.chat) || null;
+    if (chat && from) {
+      let txt = "";
+      if (msg) {
+        if (msg.text) txt = msg.text;
+        else if (msg.caption) txt = "[media] " + msg.caption;
+        else if (msg.photo) txt = "[photo]";
+        else if (msg.document) txt = "[file] " + (msg.document.file_name || "");
+        else if (msg.voice) txt = "[voice]";
+        else if (msg.video) txt = "[video]";
+        else txt = "[other]";
+      } else if (cb) txt = "[button] " + String(cb.data || "");
+      __IN = { on: true, chat: chat.id, title: chat.title || chat.username || ("chat " + chat.id), uid: from.id, text: txt, done: false };
+    } else {
+      __IN = { on: false, chat: 0, title: "", uid: 0, text: "", done: false };
+    }
+  } catch (e) {}
+  try {
+    return await __HU0(env, update);
+  } finally {
+    try {
+      __IN.on = false;
+      const p = __PEND; __PEND = [];
+      if (p.length) { try { await Promise.all(p); } catch (e) {} }
+    } catch (e) {}
+  }
+};
