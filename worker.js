@@ -6697,7 +6697,75 @@ async function handlePrivate(env, msg) {
   return send(env, msg.chat.id, privateHome(env, msg.from.first_name), privateMenu(env, msg.from.id));
 }
 
+/* ================= فلتر شتيمة محدد ================= */
+/* استثناء واحد بس على قاعدة «مفيش حاجة أوتوماتيك»: طرد اللي بيقول كلمة من القايمة دي.
+   كل القايمة هنا — عدّل من المكان ده وبس. مفيش كتم ولا تحذير ولا خصم نقاط ولا مسح رسالة. */
+const SWEAR_KICK_WORDS = [
+  "احا",
+  "يعرص",
+  "يخول",
+  "يمتناك",
+  "يا ابن المتناكة",
+  "يا ابن الزانية",
+  "يا ابن الشرموطة",
+  "يا لبوه",
+  "يا شرموطة",
+  "يا عاهرة",
+  "يا فاجر",
+];
+
+const swearNorm = (x) => String(x == null ? "" : x)
+  .replace(/[\u064B-\u0652\u0670\u0640]/g, "")   // تشكيل ومد
+  .replace(/[أإآٱ]/g, "ا")
+  .replace(/ى/g, "ي")
+  .replace(/ة/g, "ه")
+  .replace(/ؤ/g, "و")
+  .replace(/ئ/g, "ي")
+  .replace(/(.)\1+/g, "$1")                        // ااااحا → احا
+  .toLowerCase();
+
+let SWEAR_RE = null;
+function swearRegex() {
+  if (SWEAR_RE) return SWEAR_RE;
+  SWEAR_RE = SWEAR_KICK_WORDS.map((w) => {
+    const parts = swearNorm(w).split(/\s+/).filter(Boolean)
+      .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp("(?:^|[^\\p{L}])" + parts.join("[\\s\\u0640_\\-]*") + "(?![\\p{L}])", "u");
+  });
+  return SWEAR_RE;
+}
+
+function swearHit(text) {
+  const t = swearNorm(text);
+  if (!t) return null;
+  for (const re of swearRegex()) if (re.test(t)) return re.source;
+  return null;
+}
+
+async function swearGuard(env, msg) {
+  const text = [msg.text, msg.caption].filter(Boolean).join(" \n ");
+  if (!text) return false;
+  const hit = swearHit(text);
+  if (!hit) return false;
+  const from = msg.from || {};
+  if (from.is_bot) return false;
+  if (isOwner(env, from.id)) return false;
+  // فحص الأدمنز بعد المطابقة بس، عشان مفيش نداء API في كل رسالة
+  try { if (await isStaff(env, msg.chat.id, from.id)) return false; } catch (_) {}
+  try {
+    await api(env, "banChatMember", { chat_id: msg.chat.id, user_id: from.id });
+    await api(env, "unbanChatMember", { chat_id: msg.chat.id, user_id: from.id, only_if_banned: true });
+  } catch (e) {
+    run(env, `INSERT INTO debug_out (chat_id, text) VALUES (?, ?)`, msg.chat.id,
+      "swear:fail " + String((e && e.message) || e).slice(0, 120)).catch(() => {});
+    return false;
+  }
+  run(env, `INSERT INTO debug_out (chat_id, text) VALUES (?, ?)`, msg.chat.id, "swear:kick " + from.id).catch(() => {});
+  return true;
+}
+
 async function handleGroup(env, msg) {
+  if (await swearGuard(env, msg)) return;
   const chatId = msg.chat.id;
   const grp = await getGroup(env, chatId);
   await touchPerson(env, chatId, msg.from).catch(() => {});
