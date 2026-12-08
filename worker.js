@@ -1141,19 +1141,52 @@ async function aiCool(env, tgId) {
   return false;
 }
 
-async function cmdAi(env, msg, args) {
-  return send(env, msg.chat.id, [
-    `<b>الرد الحر متوقف</b> 🤖`, LINE,
-    `مفيش شات مفتوح مع البوت، بس أدوات الذكاء شغالة بالأوامر:`,
-    `<code>/لخص</code> · <code>/ترجم</code> · <code>/دقق</code> · <code>/صياغة</code> · <code>/كود</code> · <code>/صلح</code>`,
-    `<code>/سيرة</code> · <code>/قصة</code> · <code>/شعر</code> · <code>/بوست</code> · <code>/جدول</code> · <code>/اختبار</code>`,
-    `<code>/مقابلة</code> · <code>/حلم</code> · <code>/قارن</code> · <code>/اقترح</code> · <code>/مشاعر</code> · <code>/ايميل</code>`,
-    `<code>/فكرة</code> · <code>/برومبت</code> · <code>/وصفة</code> · <code>/مناظرة</code>`,
-    ``,
-    `وللصور: <code>/رسم</code> · وأي PDF أو Word تبعته بتلخيصه.`,
-  ].join("\n"), null, { reply_to_message_id: msg.message_id }).catch(() => {});
+const EG_SYSTEM = [
+  "انت بوت مصري في جروب مصري للطلبة.",
+  "اتكلم عامية مصرية طبيعية زي الشات، مش فصحى ومش رسمي.",
+  "ردودك قصيرة: سطر لسطرين، من غير مقدمات ولا خواتيم.",
+  "لو السؤال محتاج شرح، اشرح ببساطة وبمثال سريع.",
+  "متقولش اسم أي موديل ولا شركة ذكاء اصطناعي، ومتتكلمش عن نفسك كأنك آلة.",
+  "لو مش عارف حاجة قول مش عارف بصراحة، ومتألفش.",
+  "لو حد سألك انت مين: قول انك بوت مساعد جروب محمد فراج، ومتقولش انك محمد نفسه ولا بتكلم باسمه.",
+].join("\n");
+
+/* سلسلة موديلات مجانية بتبديل صامت: لو واحد وقع بيجرب اللي بعده، ومفيش اسم بيظهر لحد */
+async function aiChatReply(env, text, tgId) {
+  const deadline = Date.now() + 20000;
+  const q = String(text || "").slice(0, 900);
+  for (const id of ["q", "c", "g"]) {
+    if (Date.now() >= deadline) break;
+    const prov = AI_PROVIDERS.find((x) => x.id === id);
+    if (!prov) continue;
+    try {
+      const out = await prov.fn(env, EG_SYSTEM + "\n\nرسالة العضو: " + q, deadline);
+      const t = String(out || "").trim();
+      if (t.length >= 2 && !/^(as an ai|i'?m sorry, but as an ai)/i.test(t)) return t;
+    } catch (_) {}
+  }
+  return null;
 }
 
+async function cmdAi(env, msg, args) {
+  const q = String(args || "").trim();
+  if (!q) {
+    return send(env, msg.chat.id, `اكتب سؤالك وأنا أرد عليك 🙂`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
+  }
+  const quota = await aiQuotaCheck(env, msg.chat.id, msg.from.id);
+  if (!quota.ok) {
+    return send(env, msg.chat.id, `وصلت لحد الأسئلة النهاردة (${AI_DAILY_FREE}) 🙏 نكمل بكرة.`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
+  }
+  await api(env, "sendChatAction", { chat_id: msg.chat.id, action: "typing" }).catch(() => {});
+  const out = await aiChatReply(env, q, msg.from.id);
+  if (!out) {
+    return send(env, msg.chat.id, `معلش، مش قادر أرد دلوقتي 🙏 جرّب تاني بعد شوية.`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
+  }
+  await aiQuotaUse(env, msg.from.id).catch(() => {});
+  await aiHistoryAdd(env, msg.chat.id, msg.from.id, "user", q.slice(0, 500)).catch(() => {});
+  await aiHistoryAdd(env, msg.chat.id, msg.from.id, "assistant", String(out).slice(0, 800)).catch(() => {});
+  return send(env, msg.chat.id, esc(String(out)).slice(0, 3800), null, { reply_to_message_id: msg.message_id }).catch(() => {});
+}
 
 /* ================= نواة الذكاء: ذاكرة + شخصيات + حد يومي ================= */
 
@@ -6615,6 +6648,7 @@ const GROUP_ONLY = new Set(["قفل","فتح","اقفل","افتح","مسح","ح
 
 async function handlePrivate(env, msg) {
   const text = (msg.text || "").trim();
+  if (await cannedReply(env, msg).catch(() => false)) return;
   if (voiceOf(msg) && await handleVoice(env, msg)) return;
   if (photoOf(msg)) {
     const cap = String(msg.caption || msg.text || "").trim();
@@ -6694,10 +6728,7 @@ async function handlePrivate(env, msg) {
       const k = Object.keys(COMMANDS).find((x) => normAr(x).replace(/_/g, "") === nm.replace(/_/g, ""));
       if (k) { await touchUser(env, msg.from); return COMMANDS[k](env, msg, ""); }
     }
-    return send(env, msg.chat.id, [
-      `<b>مش فاهم</b> 🙂`, LINE,
-      `اكتب <code>اوامر</code> تشوف كل الأوامر، أو <code>العاب</code> للألعاب.`,
-    ].join("\n"), null, { reply_to_message_id: msg.message_id }).catch(() => {});
+    return cmdAi(env, msg, plain);
   }
   return send(env, msg.chat.id, privateHome(env, msg.from.first_name), privateMenu(env, msg.from.id));
 }
@@ -6877,9 +6908,59 @@ function botAddressed(env, msg) {
   return false;
 }
 
+/* ================= ردود جاهزة للكلام المتكرر ================= */
+/* بتشتغل على رسالة قصيرة standalone بس (مش جوه كلام)، وفيه فاصل زمني لكل نوع
+   عشان ما نغرقش الجروب بالردود. القايمة كلها هنا — عدّل من المكان ده. */
+const CANNED_REPLIES = [
+  { keys: ["سلام عليكم", "السلام عليكم", "سلام عليكم ورحمة الله", "السلام عليكم ورحمة الله وبركاته", "سلام عليكم ورحمه الله وبركاته"], reply: "وعليكم السلام ورحمة الله وبركاته 🌸", gap: 120 },
+  { keys: ["صلي على النبي", "صلوا على النبي", "صلى على النبي", "اللهم صل على محمد", "اللهم صلي على محمد", "اللهم صل وسلم على نبينا محمد"], reply: "اللهم صلِّ وسلّم على سيدنا محمد ﷺ", gap: 180 },
+  { keys: ["صباح الخير", "صباح الفل", "صباح النور"], reply: "صباح الفل والياسمين ☀️", gap: 300 },
+  { keys: ["مساء الخير", "مساء الفل", "مساء النور"], reply: "مساء الفل والياسمين 🌙", gap: 300 },
+  { keys: ["تصبح على خير", "تصبحوا على خير", "تصبح علي خير"], reply: "وأنت من أهله، تصبح على خير 🌙", gap: 300 },
+  { keys: ["جزاك الله خيرا", "جزاكم الله خيرا", "جزاك الله خير"], reply: "وإياك يا رب، جزاك الله كل خير 🤍", gap: 300 },
+  { keys: ["بارك الله فيك", "بارك الله فيكم"], reply: "وفيك بارك الله 🤍", gap: 300 },
+  { keys: ["الحمد لله", "الحمدلله"], reply: "الحمد لله دائمًا وأبدًا 🤍", gap: 600 },
+  { keys: ["سبحان الله"], reply: "سبحان الله وبحمده، سبحان الله العظيم", gap: 600 },
+  { keys: ["استغفر الله", "استغفرالله"], reply: "أستغفر الله العظيم وأتوب إليه", gap: 600 },
+  { keys: ["لا اله الا الله", "لا إله إلا الله"], reply: "لا إله إلا الله وحده لا شريك له، له الملك وله الحمد 🤍", gap: 600 },
+  { keys: ["رمضان كريم", "رمضان مبارك"], reply: "رمضان كريم، تقبل الله منا ومنكم 🤲", gap: 600 },
+  { keys: ["عيد مبارك", "كل سنة وانت طيب", "كل سنة وانتم طيبين", "عيد سعيد"], reply: "وأنت طيب، كل سنة وأنت بخير 🎉", gap: 600 },
+  { keys: ["مبروك", "الف مبروك", "ألف مبروك"], reply: "الله يبارك فيك، عقبال كل حاجة حلوة 🎉", gap: 600 },
+  { keys: ["بالتوفيق", "بالتوفيق للجميع"], reply: "وياك يا رب، ربنا يوفقك 🤍", gap: 300 },
+  { keys: ["تسلم", "تسلم ايدك", "تسلم إيدك"], reply: "ربنا يخليك 🙏", gap: 600 },
+];
+
+function cannedKeyNorm(x) {
+  return swearNorm(x).replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim();
+}
+
+function cannedMatch(text) {
+  const t = cannedKeyNorm(text);
+  if (!t || t.length > 60) return null;
+  for (const c of CANNED_REPLIES) {
+    for (const k of c.keys) if (t === cannedKeyNorm(k)) return c;
+  }
+  return null;
+}
+
+async function cannedReply(env, msg) {
+  const from = msg.from || {};
+  if (from.is_bot || !msg.text) return false;
+  const c = cannedMatch(msg.text);
+  if (!c) return false;
+  const key = `can:${msg.chat.id}:${cannedKeyNorm(c.keys[0])}`;
+  const last = await kvGet(env, key).catch(() => null);
+  const gapMs = (c.gap || 300) * 1000;
+  if (last && Date.now() - Number(last.updated_at || 0) < gapMs) return true;
+  await kvSet(env, key, "", Number((last && last.n) || 0) + 1).catch(() => {});
+  await send(env, msg.chat.id, c.reply, null, { reply_to_message_id: msg.message_id }).catch(() => {});
+  return true;
+}
+
 async function handleGroup(env, msg) {
   if (await swearGuard(env, msg)) return;
   const chatId = msg.chat.id;
+  if (await cannedReply(env, msg).catch(() => false)) return;
   const ADDRESSED = botAddressed(env, msg);
   const grp = await getGroup(env, chatId);
   await touchPerson(env, chatId, msg.from).catch(() => {});
