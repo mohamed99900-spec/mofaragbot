@@ -1143,9 +1143,14 @@ async function aiCool(env, tgId) {
 
 async function cmdAi(env, msg, args) {
   return send(env, msg.chat.id, [
-    `<b>الذكاء متوقف</b> 🤖`, LINE,
-    `البوت شغال بأوامر وقواعد ثابتة، مفيش موديل ذكاء.`,
-    `اكتب <code>اوامر</code> تشوف كل الأوامر، أو <code>العاب</code> للألعاب.`,
+    `<b>الرد الحر متوقف</b> 🤖`, LINE,
+    `مفيش شات مفتوح مع البوت، بس أدوات الذكاء شغالة بالأوامر:`,
+    `<code>/لخص</code> · <code>/ترجم</code> · <code>/دقق</code> · <code>/صياغة</code> · <code>/كود</code> · <code>/صلح</code>`,
+    `<code>/سيرة</code> · <code>/قصة</code> · <code>/شعر</code> · <code>/بوست</code> · <code>/جدول</code> · <code>/اختبار</code>`,
+    `<code>/مقابلة</code> · <code>/حلم</code> · <code>/قارن</code> · <code>/اقترح</code> · <code>/مشاعر</code> · <code>/ايميل</code>`,
+    `<code>/فكرة</code> · <code>/برومبت</code> · <code>/وصفة</code> · <code>/مناظرة</code>`,
+    ``,
+    `وللصور: <code>/رسم</code> · وأي PDF أو Word تبعته بتلخيصه.`,
   ].join("\n"), null, { reply_to_message_id: msg.message_id }).catch(() => {});
 }
 
@@ -6712,7 +6717,16 @@ const SWEAR_KICK_WORDS = [
   "يا شرموطة",
   "يا عاهرة",
   "يا فاجر",
+  // الصيغ المجردة (من غير «يا»)
+  "متناكة",
+  "شرموطة",
+  "عاهرة",
+  "لبوه",
+  "فاجر",
 ];
+
+// «يخول» ليها استخدام فصيح عادي: يخول له / يخول لك / يخول لنا / يخول لهم / يخول بـ
+const SWEAR_SKIP_AFTER = { "يخول": "(?!\\s*(?:له|لك|لنا|لهم|ب))" };
 
 const swearNorm = (x) => String(x == null ? "" : x)
   .replace(/[\u064B-\u0652\u0670\u0640]/g, "")   // تشكيل ومد
@@ -6730,7 +6744,9 @@ function swearRegex() {
   SWEAR_RE = SWEAR_KICK_WORDS.map((w) => {
     const parts = swearNorm(w).split(/\s+/).filter(Boolean)
       .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    return new RegExp("(?:^|[^\\p{L}])" + parts.join("[\\s\\u0640_\\-]*") + "(?![\\p{L}])", "u");
+    const skip = SWEAR_SKIP_AFTER[swearNorm(w)] || "";
+    // (?:ال)? عشان «الشرموطة» و«المتناكة» كمان
+    return new RegExp("(?:^|[^\\p{L}])(?:ال)?" + parts.join("[\\s\\u0640_\\-]*") + skip + "(?![\\p{L}])", "u");
   });
   return SWEAR_RE;
 }
