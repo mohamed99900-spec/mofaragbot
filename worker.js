@@ -35,7 +35,7 @@ async function api(env, method, payload) {
       const owners = String((env && env.ADMIN_IDS) || "").split(",").map((x) => Number(String(x).trim())).filter(Boolean);
       if (String(uid).startsWith("999")) { const e = new Error("getChatMember: Bad Request: user not found"); e.telegram = { ok: false, description: "Bad Request: user not found" }; throw e; }
       const botUid = String(env.BOT_ID || "9066409106");
-      const st = (String(uid).startsWith("721")) ? "kicked" : (SIM_BOT_ROLE && String(uid) === botUid) ? SIM_BOT_ROLE : ((SIM_LIMITED && String(uid) === String(SIM_LIMITED)) ? "administrator" : ((SIM_OWNER_ANY && String(uid) === String(SIM_OWNER_ANY)) ? "creator" : (owners.includes(uid) ? "creator" : (String(uid) === botUid ? "administrator" : "member"))));
+      const st = (String(uid).startsWith("721")) ? "kicked" : (String(uid).startsWith("722")) ? "left" : (SIM_BOT_ROLE && String(uid) === botUid) ? SIM_BOT_ROLE : ((SIM_LIMITED && String(uid) === String(SIM_LIMITED)) ? "administrator" : ((SIM_OWNER_ANY && String(uid) === String(SIM_OWNER_ANY)) ? "creator" : (owners.includes(uid) ? "creator" : (String(uid) === botUid ? "administrator" : "member"))));
       return { status: st, user: { id: uid, is_bot: false, first_name: "عضو" }, can_restrict_members: st !== "member", can_delete_messages: st !== "member", can_pin_messages: st !== "member", can_invite_users: st !== "member", result: { status: st } };
     }
     return { message_id: 9000 + SIM.length, chat: { id: (payload && payload.chat_id) || 0, type: "private" }, date: Math.floor(Date.now() / 1000), status: "creator", user: { id: (payload && payload.user_id) || 0, is_bot: false, first_name: "محمد" }, document: { file_id: "sim-doc", file_size: 0 }, invite_link: "https://t.me/+SIMLINK" + String(Date.now()).slice(-5), photo: [{ file_id: "sim-photo", file_size: 0 }], video: { file_id: "sim-vid", file_size: 0 }, result: { status: "creator" } };
@@ -7787,17 +7787,23 @@ async function inviteCount(env, chatId, tgId) {
 async function cmdAddMember(env, msg, args) {
   const g = await guard(env, msg, "invite"); if (!g.ok) return send(env, msg.chat.id, g.why);
   if (msg.chat.type === "private") return send(env, msg.chat.id, "الأمر ده بيشتغل جوه الجروب بس.");
-  const raw = String(args || "").trim().replace(/^@/, "");
+  const rep = (msg.reply_to_message && msg.reply_to_message.from) || null;
+  let raw = String(args || "").trim().replace(/^@/, "");
+  let nm = null;
+  if (!raw && rep && !rep.is_bot) { raw = String(rep.id); nm = rep.first_name || null; }
   if (!raw) {
     return send(env, msg.chat.id, [
       `<b>إضافة عضو</b> ➕`, LINE,
-      `اكتب: <code>/ضيف @username</code>`,
+      `الأشكال اللي بشتغل بيها:`,
+      `• <code>/ضيف 123456789</code> — آي دي رقمي`,
+      `• <code>/ضيف @username</code> — يوزرنيم`,
+      `• بالرد على رسالة العضو وتكتب <code>/ضيف</code>`,
       ``,
       `ملاحظة بصراحة: تيليجرام مش بتسمح للبوت يضيف حد للجروب لوحده.`,
       `اللي هعمله: لينك دخول <b>مرة واحدة</b> للعضو ده، صالح 24 ساعة، تبعتهوله وهو يدخل بيه.`,
     ].join("\n"));
   }
-  let id = 0, nm = null;
+  let id = 0;
   if (/^\d{5,}$/.test(raw)) { id = Number(raw); }
   else {
     const row = await q1(env, `SELECT tg_id, first_name FROM users WHERE lower(username) = lower(?) LIMIT 1`, raw).catch(() => null);
@@ -7829,11 +7835,12 @@ async function cmdAddMember(env, msg, args) {
   }
   if (!link) return send(env, msg.chat.id, "مش قادر أطلع لينك دعوة دلوقتي 🙏");
   const who = id ? `<a href="tg://user?id=${id}">${esc(nm || raw)}</a>` : `@${esc(raw)}`;
+  const unknown = (!id && !/^\d{5,}$/.test(raw)) ? `\n<i>مش عارف آي دي @${esc(raw)} (البوت لازم يكون شافه قبل كده) — خد اللينك وابعتهوله.</i>` : "";
   return send(env, msg.chat.id, [
     `➕ <b>دعوة ${who}</b>`, LINE,
     `تيليجرام مش بتسمح للبوت يضيف عضو لوحده، فأقصى حاجة شغالة:`,
     `<b>لينك دخول مرة واحدة</b> للعضو ده بس، صالح 24 ساعة:`,
-    link, ``,
+    link + unknown, ``,
     `<i>ابعتهوله وهو يدخل بيه — بعد أول استخدام اللينك بيقف.</i>`,
   ].join("\n"));
 }
