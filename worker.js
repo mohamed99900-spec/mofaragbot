@@ -6864,9 +6864,23 @@ async function swearGuard(env, msg) {
   return true;
 }
 
+/* هل الرسالة موجّهة للبوت نفسه؟ (منشن / رد على رسالته / عبر البوت)
+   أي تصرف على كلام عادي مش موجّه للبوت ممنوع — محمد، 8 ديسمبر */
+function botAddressed(env, msg) {
+  const me = String(env.BOT_USERNAME || "MoFaragBot").toLowerCase();
+  const txt = String(msg.text || msg.caption || "").toLowerCase();
+  if (me && txt.includes("@" + me)) return true;
+  const botId = String(env.BOT_ID || "9066409106");
+  const rep = msg.reply_to_message;
+  if (rep && rep.from && String(rep.from.id) === botId) return true;
+  if (msg.via_bot && String(msg.via_bot.id) === botId) return true;
+  return false;
+}
+
 async function handleGroup(env, msg) {
   if (await swearGuard(env, msg)) return;
   const chatId = msg.chat.id;
+  const ADDRESSED = botAddressed(env, msg);
   const grp = await getGroup(env, chatId);
   await touchPerson(env, chatId, msg.from).catch(() => {});
 
@@ -6874,7 +6888,7 @@ async function handleGroup(env, msg) {
   await captchaSweep(env, chatId).catch(() => {});
   await closeSweep(env, chatId, grp).catch(() => {});
   // فتح/قفل الجروب بمؤقت: «افتح الجروب 12 ساعة» / «اقفل الجروب 12 ساعة»
-  if (msg.from && !msg.from.is_bot && msg.text) {
+  if (ADDRESSED && msg.from && !msg.from.is_bot && msg.text) {
     const gtReq = groupTimerPhrase(msg.text);
     if (gtReq) return cmdGroupTimer(env, msg, gtReq);
   }
@@ -6910,7 +6924,7 @@ async function handleGroup(env, msg) {
     return;
   }
   if (msg.text && !msg.text.startsWith("/") && await wgInput(env, msg).catch(() => false)) return;
-  const pc = plainCommand(msg.text);
+  const pc = ADDRESSED ? plainCommand(msg.text) : null;
   const cmd = msg.text ? parseCommand(pc ? "/" + pc.name + (pc.args ? " " + pc.args : "") : msg.text) : null;
 
   if (cmd) {
@@ -6930,7 +6944,7 @@ async function handleGroup(env, msg) {
 
   // أوامر تشغيل/إيقاف بالعربي: "قفل الجروب"، "قفل الشات 30 دقيقة"
   if (msg.text && !msg.text.startsWith("/")) {
-    const tg2 = togglePhrase(msg.text);
+    const tg2 = ADDRESSED ? togglePhrase(msg.text) : null;
     if (tg2 && COMMANDS[tg2.cmd]) {
       const okStaff = await isStaff(env, chatId, msg.from.id);
       if (!okStaff) return send(env, chatId, `الأمر ده للأدمنز بس 🙂`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
@@ -6941,7 +6955,7 @@ async function handleGroup(env, msg) {
 
   // حذف بالجملة: "حذف 500 رسالة"
   if (msg.text && !msg.text.startsWith("/")) {
-    const pi = purgeIntent(msg.text);
+    const pi = ADDRESSED ? purgeIntent(msg.text) : null;
     if (pi) {
       const staff = await isStaff(env, chatId, msg.from.id);
       if (!staff) return send(env, chatId, `الحذف بالجملة للأدمنز بس 🙂`, null, { reply_to_message_id: msg.message_id }).catch(() => {});
@@ -6960,7 +6974,7 @@ async function handleGroup(env, msg) {
   }
 
   // أوامر عربية بالعامية: رد على العضو واكتب الفعل
-  if (msg.text && !msg.text.startsWith("/")) {
+  if (ADDRESSED && msg.text && !msg.text.startsWith("/")) {
     const ph = adminPhrase(msg.text);
     if (ph) {
       const okStaff = await isStaff(env, chatId, msg.from.id);
@@ -6979,7 +6993,7 @@ async function handleGroup(env, msg) {
   }
 
   // سؤال قرآن/أذكار بالعربي العادي
-  const qi = quranIntent(msg.text);
+  const qi = ADDRESSED ? quranIntent(msg.text) : null;
   if (qi) {
     if (qi.kind === "ayah") return cmdAyah(env, msg, qi.ref);
     if (qi.kind === "quran") return cmdQuran(env, msg, qi.arg);
@@ -6989,7 +7003,7 @@ async function handleGroup(env, msg) {
   // مكتبة الملفات: تسجيل + سؤال بالعربي
   if (pickFile(msg)) { await indexFile(env, msg).catch(() => {}); }
   else {
-    const fi = fileIntent(msg.text);
+    const fi = ADDRESSED ? fileIntent(msg.text) : null;
     if (fi && fi.query) {
       const list = await fileSearch(env, chatId, fi.query).catch(() => []);
       if (list && list.length) {
@@ -7028,7 +7042,7 @@ async function handleGroup(env, msg) {
   // نية واضحة من كلام عادي (ارسم/لخص/ترجم...) من غير أمر
   if (msg.text && !msg.text.startsWith("/")) {
     const agNL = await aiGroupGet(env, chatId).catch(() => null);
-    if (agNL && agNL.enabled && await nlRoute(env, msg, msg.text).catch(() => false)) return;
+    if (ADDRESSED && agNL && agNL.enabled && await nlRoute(env, msg, msg.text).catch(() => false)) return;
   }
 
   // المنشن أو الرد على رسالة البوت = سؤال للذكاء
